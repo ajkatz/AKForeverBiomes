@@ -7,6 +7,9 @@ smooth.*
 Forever's gear can be stronger "in Snowy areas", "in Forest and Grassland areas", "in Strongholds and
 Cities" ... and the game never tells you which of those the ground under your feet is. This addon does.
 
+Install: [CurseForge](https://www.curseforge.com/wow/addons/akforeverbiomes), [Wago](https://addons.wago.io/addons/akforeverbiomes),
+or the zip from the [GitHub release](https://github.com/ajkatz/AKForeverBiomes/releases) into `Interface\AddOns\AKForeverBiomes`.
+
 ## What it does
 
 - **Under the minimap:** the biomes of the place you stand in, always - a small banner in the manner of

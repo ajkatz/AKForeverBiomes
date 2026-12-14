@@ -4,6 +4,8 @@
 ## Notes: The biomes of the place you are in (Forest, Snowy, Desert ...) under the minimap and on the world map, and a border on the gear whose bonus counts there. '/biome'
 ## Author: Purrdee
 ## X-License: MIT
+## X-Wago-ID: v63QdoGb
+## X-Curse-Project-ID: 1875397
 ## IconTexture: Interface\AddOns\AKForeverBiomes\icon
 ## SavedVariables: AKForeverBiomesDB
 

@@ -137,10 +137,12 @@ function Diagnostics:Collect()
             unnamedAreas = unnamed,
         },
         display = {
-            minimap = ns.Display.minimapText or false,
+            banner = ns.Display.bannerText or false,
+            place = ns.Display.Place and ns.Display.Place() or false,
             motion = ns:GetOption("motion") ~= false,
             map = ns.Display.mapText or false,
             mapID = ns.Display.mapID or false,
+            mapPlace = ns.Display.mapPlace or false, -- "inside" the map (full-screen) / "under" its small window
             stats = sanitize(ns.Display.stats),
         },
         gear = {

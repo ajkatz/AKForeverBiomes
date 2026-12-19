@@ -119,61 +119,85 @@ end)
 ------------------------------------------------------------------------
 -- Where you stand
 ------------------------------------------------------------------------
-scenario("the line under the minimap names the biome of the zone you log in to", function()
+scenario("the banner under the minimap names the biome of the zone you log in to", function()
     start()
-    equal(Mock.minimapLine(), "Forest")
-    local label = _G.AKForeverBiomesMinimapLabel
-    equal(label.__parent, _G.Minimap, "a child of the Minimap itself, not of the cluster that sizes itself from its children")
-    local point, relative, relativePoint = label:GetPoint(1)
+    equal(Mock.bannerLine(), "Forest")
+    local label = _G.AKForeverBiomesBanner
+    equal(label.__parent, _G.UIParent, "a frame of the screen (it can be dragged anywhere), not a child of the cluster that sizes itself from its children")
+    local point, relative, relativePoint, x, y = label:GetPoint(1)
     equal(point, "TOP"); equal(relative, _G.Minimap); equal(relativePoint, "BOTTOM")
+    equal(x, 0); equal(y, -6, "just under the minimap")
+    equal(#label.__points, 1)
+end)
+
+scenario("the game's own coordinates line under the minimap pushes the banner a row down; a moved banner stays put", function()
+    local _, state = start()
+    local label = _G.AKForeverBiomesBanner
+    equal(select(5, label:GetPoint(1)), -6)
+    state.coords = "1"
+    Mock.fire("CVAR_UPDATE", "minimapShowPlayerCoords", "1")
+    equal(select(5, label:GetPoint(1)), -22)
+    Mock.drag(label, 212, 309, true)
+    state.coords = "0"
+    Mock.fire("CVAR_UPDATE", "minimapShowPlayerCoords", "0")
+    equal(select(5, label:GetPoint(1)), 300, "where it was dropped")
+end)
+
+scenario("the banner is drawn above the bars of its layer, so one dragged onto a bar can be seen and dragged away again", function()
+    start()
+    local label = _G.AKForeverBiomesBanner
+    equal(label.__strata, "MEDIUM", "with the bars, under the windows of a higher layer")
+    check((label.__level or 0) >= 50, "above an action bar or an XP bar on the same spot: level " .. tostring(label.__level))
+    Mock.slash("diag")
+    equal(_G.AKForeverBiomesDB.report.display.place.level, label.__level, "kept for the report")
 end)
 
 scenario("a zone of several biomes shows them all, and the line follows you from zone to zone", function()
     local ns = start()
     Mock.travel("Winterspring")
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     Mock.travel("Tanaris")
-    equal(Mock.minimapLine(), "Wasteland, Desert")
+    equal(Mock.bannerLine(), "Wasteland, Desert")
     Mock.travel("Eastern Plaguelands")
-    equal(Mock.minimapLine(), "Forest, Wasteland, Haunted")
+    equal(Mock.bannerLine(), "Forest, Wasteland, Haunted")
     equal(ns.Where.stats.changes, 4, "one change per new biome set, the login's included")
 end)
 
 scenario("a town inside a zone adds its own biome while you are in it - and only in its own zone", function()
     start()
     Mock.travel("Winterspring", "Everlook", nil, "ZONE_CHANGED")
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain, City")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain, City")
     Mock.travel("Winterspring", "Frostfire Hot Springs", nil, "ZONE_CHANGED")
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     -- a sub-zone that merely shares the town's name, in another zone
     Mock.travel("Tanaris", "Everlook", nil, "ZONE_CHANGED")
-    equal(Mock.minimapLine(), "Wasteland, Desert")
+    equal(Mock.bannerLine(), "Wasteland, Desert")
 end)
 
 scenario("a dungeon is known by its map even when its name is not the one in the data", function()
     local ns = start()
     Mock.travel("Die Todesminen", "", { instance = 36 })
-    equal(Mock.minimapLine(), "Cavern, City")
+    equal(Mock.bannerLine(), "Cavern, City")
     equal(ns.Where.here.areas[1581], "instance")
     -- the same map id out in the world (not inside an instance) proves nothing
     Mock.travel("Somewhere", "", { worldMap = 36 })
-    equal(Mock.minimapLine(), "No biome")
+    equal(Mock.bannerLine(), "No biome")
 end)
 
 scenario("a town's name as the ZONE's name is not the town: it counts as a sub-zone only", function()
     start()
     Mock.travel("Everlook")
-    equal(Mock.minimapLine(), "No biome")
+    equal(Mock.bannerLine(), "No biome")
 end)
 
 scenario("inside a building the spot you stand on still says which town it is", function()
     local ns = start()
     Mock.travel("Stranglethorn Vale", "The Salty Sailor Tavern", { areas = { 35 } }, "ZONE_CHANGED_INDOORS")
-    equal(Mock.minimapLine(), "Forest, Mountain, City")
+    equal(Mock.bannerLine(), "Forest, Mountain, City")
     equal(ns.Where.here.areas[35], "position")
     -- an area the data does not know changes nothing
     Mock.travel("Stranglethorn Vale", "Somewhere", { areas = { 99999 } }, "ZONE_CHANGED")
-    equal(Mock.minimapLine(), "Forest, Mountain")
+    equal(Mock.bannerLine(), "Forest, Mountain")
 end)
 
 scenario("another language's client: the places are known by the names that client gives them", function()
@@ -182,26 +206,26 @@ scenario("another language's client: the places are known by the names that clie
         state.rename[2255] = "Ewige Warte"
         state.zone = "Winterquell"
     end)
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     Mock.travel("Winterquell", "Ewige Warte", nil, "ZONE_CHANGED")
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain, City")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain, City")
     Mock.travel("Winterspring") -- the English name means nothing to this client
-    equal(Mock.minimapLine(), "No biome")
+    equal(Mock.bannerLine(), "No biome")
 end)
 
 scenario("an area the client does not name falls back on the data's English name", function()
     start(nil, function(state)
         state.nameless[12] = true
     end)
-    equal(Mock.minimapLine(), "Forest")
+    equal(Mock.bannerLine(), "Forest")
 end)
 
 scenario("a place of no biome says so, in grey", function()
     start(nil, function(state)
         state.zone = "The Great Sea"
     end)
-    equal(Mock.minimapLine(), "No biome")
-    local color = _G.AKForeverBiomesMinimapLabel.names[1].__textColor
+    equal(Mock.bannerLine(), "No biome")
+    local color = _G.AKForeverBiomesBanner.names[1].__textColor
     check(color[1] == color[2] and color[2] == color[3] and color[1] < 0.7, "grey")
     equal(Mock.bannerArt().diamonds, 0)
 end)
@@ -210,41 +234,91 @@ scenario("zone names the client keeps secret, or cannot give yet, are not looked
     local ns, state = start(nil, function(state)
         state.zoneMode = "secret"
     end)
-    equal(Mock.minimapLine(), "No biome")
+    equal(Mock.bannerLine(), "No biome")
     state.zoneMode = "error"
     Mock.fire("ZONE_CHANGED")
-    equal(Mock.minimapLine(), "No biome")
+    equal(Mock.bannerLine(), "No biome")
     state.zoneMode = "ok"
     Mock.fire("ZONE_CHANGED")
-    equal(Mock.minimapLine(), "Forest")
+    equal(Mock.bannerLine(), "Forest")
     local count = 0
     for _ in pairs(ns.errors) do count = count + 1 end
     equal(count, 0)
 end)
 
-scenario("the game's own coordinates line under the minimap pushes ours a row down", function()
-    local _, state = start()
-    equal(select(5, _G.AKForeverBiomesMinimapLabel:GetPoint(1)), -6)
-    state.coords = "1"
-    Mock.fire("CVAR_UPDATE", "minimapShowPlayerCoords", "1")
-    equal(select(5, _G.AKForeverBiomesMinimapLabel:GetPoint(1)), -22)
+scenario("Shift-drag moves the banner and the place is kept for the next session", function()
+    start()
+    local label = _G.AKForeverBiomesBanner
+    check(Mock.drag(label, 212, 309, true), "Shift held: the banner moves")
+    local point, relative, relativePoint, x, y = label:GetPoint(1)
+    equal(point, "BOTTOM"); equal(relative, _G.UIParent); equal(relativePoint, "BOTTOM")
+    equal(x, 212 - 512, "its middle, counted from the middle of the screen"); equal(y, 300, "its bottom edge")
+    equal(#label.__points, 1)
+    local saved = _G.AKForeverBiomesDB
+    equal(saved.place.x, -300); equal(saved.place.y, 300)
+    -- the words change: the banner grows round the same spot
+    Mock.travel("Winterspring")
+    equal(select(4, label:GetPoint(1)), -300); equal(select(5, label:GetPoint(1)), 300)
+    -- the next session
+    start({ db = saved })
+    label = _G.AKForeverBiomesBanner
+    equal(select(4, label:GetPoint(1)), -300); equal(select(5, label:GetPoint(1)), 300)
+    equal(#Mock.errors, 0)
 end)
 
-scenario("'/biome minimap off' takes the line away and 'on' brings it back; the choice is saved", function()
+scenario("a drag without Shift moves nothing: the banner cannot be knocked out of place", function()
+    start()
+    local label = _G.AKForeverBiomesBanner
+    check(not Mock.drag(label, 212, 309, false))
+    equal(select(2, label:GetPoint(1)), _G.Minimap); equal(select(5, label:GetPoint(1)), -6)
+    equal(_G.AKForeverBiomesDB.place, nil, "nothing was saved")
+end)
+
+scenario("'/biome place reset' puts a moved banner back under the minimap", function()
+    start()
+    local label = _G.AKForeverBiomesBanner
+    Mock.drag(label, 800, 600, true)
+    equal(select(5, label:GetPoint(1)), 591)
+    Mock.slash("place")
+    check(printed("Hold Shift and drag"), "the bare command says how")
+    equal(select(5, label:GetPoint(1)), 591, "and moves nothing")
+    Mock.slash("place reset")
+    check(printed("back under the minimap"))
+    equal(select(1, label:GetPoint(1)), "TOP"); equal(select(2, label:GetPoint(1)), _G.Minimap)
+    equal(select(5, label:GetPoint(1)), -6); equal(#label.__points, 1)
+    equal(_G.AKForeverBiomesDB.place, nil)
+    -- a saved place that is no place (a file edited by hand) is not followed
+    local saved = _G.AKForeverBiomesDB
+    saved.place = { x = "left" }
+    start({ db = saved })
+    equal(select(2, _G.AKForeverBiomesBanner:GetPoint(1)), _G.Minimap); equal(select(5, _G.AKForeverBiomesBanner:GetPoint(1)), -6)
+    equal(#Mock.errors, 0)
+end)
+
+scenario("'/biome minimap off' takes the banner away and 'on' brings it back; the choice is saved", function()
     local ns = start()
     Mock.slash("minimap off")
-    equal(Mock.minimapLine(), nil)
+    equal(Mock.bannerLine(), nil)
     Mock.travel("Winterspring")
-    equal(Mock.minimapLine(), nil, "stays away across zones")
+    equal(Mock.bannerLine(), nil, "stays away across zones")
     local saved = _G.AKForeverBiomesDB
     equal(saved.options.minimap, false)
     Mock.slash("minimap on")
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     -- the next session starts with what was saved
     saved.options.minimap = false
     start({ db = saved })
-    equal(Mock.minimapLine(), nil)
+    equal(Mock.bannerLine(), nil)
     local _ = ns
+end)
+
+scenario("a moved banner needs no minimap; one that was never moved has nothing to sit under without it", function()
+    start({ noMinimap = true })
+    equal(Mock.bannerLine(), nil)
+    start({ noMinimap = true, db = { place = { x = -300, y = 300 } } })
+    equal(Mock.bannerLine(), "Forest")
+    equal(select(2, _G.AKForeverBiomesBanner:GetPoint(1)), _G.UIParent)
+    equal(#Mock.errors, 0)
 end)
 
 scenario("the mouse over the line: the biomes by their full names, and what you carry that counts here", function()
@@ -255,13 +329,19 @@ scenario("the mouse over the line: the biomes by their full names, and what you 
         state.items[FROZEN_HEART] = { name = "Frozen Heart of the Mountain", equip = "INVTYPE_TRINKET" }
         state.items[UTHERS] = { name = "Uther's Strength", equip = "INVTYPE_TRINKET" }
     end)
-    _G.AKForeverBiomesMinimapLabel:Enter()
+    _G.AKForeverBiomesBanner:Enter()
     local tip = Mock.tip()
     equal(tip[1], "Winterspring")
     check(has(tip, "Forest and Grassland") and has(tip, "Snowy") and has(tip, "Mountainous"))
     check(has(tip, "Boosted here") and has(tip, "Frozen Heart of the Mountain  worn"), table.concat(tip, " / "))
     check(not has(tip, "Not boosted") and not has(tip, "Uther's Strength"), "gear that does not count here is not listed: " .. table.concat(tip, " / "))
-    equal(_G.AKForeverBiomesTip.__owner, _G.AKForeverBiomesMinimapLabel, "a tooltip of our own, not Blizzard's")
+    equal(_G.AKForeverBiomesTip.__owner, _G.AKForeverBiomesBanner, "a tooltip of our own, not Blizzard's")
+    equal(_G.AKForeverBiomesTip.__anchor, "ANCHOR_BOTTOMLEFT", "under a banner that sits under the minimap, towards the screen")
+    check(has(tip, "Shift-drag to move"), "the hover says how to move it")
+    -- moved into the lower half of the screen, the tooltip stands above it
+    Mock.drag(_G.AKForeverBiomesBanner, 512, 100, true)
+    _G.AKForeverBiomesBanner:Enter()
+    equal(_G.AKForeverBiomesTip.__anchor, "ANCHOR_TOP")
 end)
 
 ------------------------------------------------------------------------
@@ -275,8 +355,8 @@ scenario("the banner: each biome's name in its own colour, a gold diamond betwee
     local ns = start(nil, function(state)
         state.zone = "Winterspring"
     end)
-    local label = _G.AKForeverBiomesMinimapLabel
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    local label = _G.AKForeverBiomesBanner
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     for index, key in ipairs({ "forest", "snowy", "mountain" }) do
         local want, got = ns.Where.COLORS[key], label.names[index].__textColor
         check(near(got[1], want[1]) and near(got[2], want[2]) and near(got[3], want[3]), key .. " is not in its own colour")
@@ -286,6 +366,8 @@ scenario("the banner: each biome's name in its own colour, a gold diamond betwee
     check(near(label.diamonds[1].__rotation, math.pi / 4), "a square turned on its corner")
     equal(art.pieces, 7, "a plate, its two fading ends and two hairlines of two halves")
     equal(art.fading, 6)
+    local plate = label.banner[1].__color
+    check(plate[1] == 0 and plate[4] > 0 and plate[4] <= 0.3, "a faint tint behind the words, not a dark shadow: " .. tostring(plate[4]))
     -- the names sit side by side, left to right, centred on the label, and the label is wider than them
     local left = {}
     for index = 1, 3 do
@@ -300,14 +382,14 @@ scenario("the banner: each biome's name in its own colour, a gold diamond betwee
     check(label:GetWidth() >= (last - left[1]) + 40, "the plate reaches past the names before it fades")
     -- a zone of one biome: one name, no diamond; the spare names and diamonds are off screen
     Mock.travel("Elwynn Forest")
-    equal(Mock.minimapLine(), "Forest")
+    equal(Mock.bannerLine(), "Forest")
     equal(Mock.bannerArt().diamonds, 0)
     check(label:GetWidth() < 150, "the label shrinks with its words")
 end)
 
 scenario("crossing into another biome fades the line in; the same biomes again, or a switch flipped, do not", function()
     start()
-    local fade = _G.AKForeverBiomesMinimapLabel.fadeIn
+    local fade = _G.AKForeverBiomesBanner.fadeIn
     equal(fade.__plays or 0, 0, "nothing fades at login")
     Mock.travel("Winterspring")
     equal(fade.__plays, 1)
@@ -325,7 +407,7 @@ scenario("the banner is the one look: 'style' is no command, and a choice saved 
         state.zone = "Winterspring"
     end)
     Mock.slash("style medallions")
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     equal(_G.AKForeverBiomesDB.options.style, nil, "nothing was saved")
     equal(Mock.ns.OPTION_DEFAULTS.style, nil, "there is no such setting")
     local saved = _G.AKForeverBiomesDB
@@ -333,7 +415,7 @@ scenario("the banner is the one look: 'style' is no command, and a choice saved 
     start({ db = saved }, function(state)
         state.zone = "Winterspring"
     end)
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     equal(Mock.bannerArt().pieces, 7)
     equal(#Mock.errors, 0)
 end)
@@ -342,11 +424,11 @@ scenario("the banner in a place of no biome: the grey words; the names come back
     start(nil, function(state)
         state.zone = "The Great Sea"
     end)
-    equal(Mock.minimapLine(), "No biome")
+    equal(Mock.bannerLine(), "No biome")
     Mock.travel("Winterspring")
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     Mock.travel("The Great Sea")
-    equal(Mock.minimapLine(), "No biome")
+    equal(Mock.bannerLine(), "No biome")
     equal(Mock.bannerArt().diamonds, 0)
 end)
 
@@ -354,13 +436,13 @@ scenario("a client without colour objects or animations still draws the banner, 
     start({ noColor = true, noAnimations = true }, function(state)
         state.zone = "Winterspring"
     end)
-    equal(Mock.minimapLine(), "Forest, Snowy, Mountain")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
     local art = Mock.bannerArt()
     equal(art.fading, 0, "nothing can fade")
     equal(art.pieces, 3, "one plate and two hairlines, edge to edge")
-    equal(_G.AKForeverBiomesMinimapLabel.fadeIn, nil)
+    equal(_G.AKForeverBiomesBanner.fadeIn, nil)
     Mock.travel("Tanaris")
-    equal(Mock.minimapLine(), "Wasteland, Desert")
+    equal(Mock.bannerLine(), "Wasteland, Desert")
     equal(#Mock.errors, 0)
 end)
 
@@ -377,7 +459,7 @@ scenario("'/biome motion off' stills everything: no glow, no fade; 'on' brings t
     equal(Mock.glows("bags"), ""); equal(Mock.borders("bags"), "0:1", "the border stays, still")
     equal(Mock.glowCount(), 0, "not one light is left on")
     equal(ns.Marks.Glowing("bags").playing, 0)
-    local fade = _G.AKForeverBiomesMinimapLabel.fadeIn
+    local fade = _G.AKForeverBiomesBanner.fadeIn
     local plays = fade.__plays or 0
     Mock.travel("Tanaris"); Mock.travel("Winterspring")
     equal(fade.__plays or 0, plays, "no fade")
@@ -416,6 +498,101 @@ scenario("the world map names the biomes of the zone it shows, and the towns ins
     Mock.showMap(1434)
     equal(Mock.mapLine(), "Stranglethorn Vale: Forest and Grassland, Mountainous\nBooty Bay: Strongholds and Cities")
     equal(_G.AKForeverBiomesMapLabel.__parent, _G.WorldMapFrame)
+end)
+
+scenario("in the full-screen map the label sits at the bottom of the map, clear of the area name at the top", function()
+    start(nil, maps)
+    Mock.showMap(1452)
+    Mock.sizeMap(true)
+    local label = _G.AKForeverBiomesMapLabel
+    equal(#label.__points, 1)
+    local point, on, onPoint, x, y = label:GetPoint(1)
+    equal(point, "BOTTOM"); equal(on, _G.WorldMapFrame.ScrollContainer); equal(onPoint, "BOTTOM")
+    equal(x, 0)
+    check(y > 0 and y <= 12, "just above the map's bottom edge: " .. tostring(y))
+    -- two lines of words grow upwards from there, and the words stay inside the plate
+    local textPoint, textOn = label.text:GetPoint(1)
+    equal(textPoint, "BOTTOM"); equal(textOn, label)
+    Mock.showMap(1437) -- one line: the same place
+    equal(#label.__points, 1)
+    equal(select(5, label:GetPoint(1)), y)
+    Mock.slash("diag")
+    equal(_G.AKForeverBiomesDB.report.display.mapPlace, "inside", "kept for the report")
+end)
+
+scenario("in the small map window the label hangs under the window, off the map and the game's coordinates", function()
+    start(nil, maps)
+    Mock.showMap(1452) -- a map opens small
+    local label = _G.AKForeverBiomesMapLabel
+    equal(#label.__points, 1)
+    local point, on, onPoint, x, y = label:GetPoint(1)
+    equal(point, "TOP"); equal(on, _G.WorldMapFrame.ScrollContainer); equal(onPoint, "BOTTOM")
+    equal(x, 0)
+    check(y <= -6 and y >= -16, "just under the window's bottom border: " .. tostring(y))
+    equal(Mock.mapLine(), "Winterspring: Forest and Grassland, Snowy, Mountainous\nEverlook: Strongholds and Cities")
+    equal(label.__parent, _G.WorldMapFrame, "still the map's own child: it closes with the map")
+    Mock.slash("diag")
+    equal(_G.AKForeverBiomesDB.report.display.mapPlace, "under", "kept for the report")
+end)
+
+scenario("the label follows the map being made full-screen and small again", function()
+    start(nil, maps)
+    Mock.showMap(1452)
+    local label = _G.AKForeverBiomesMapLabel
+    local function at()
+        equal(#label.__points, 1, "one anchor at a time")
+        local point, _, onPoint = label:GetPoint(1)
+        return point .. ">" .. onPoint
+    end
+    equal(at(), "TOP>BOTTOM")
+    Mock.sizeMap(true)
+    equal(at(), "BOTTOM>BOTTOM")
+    equal(Mock.mapLine(), "Winterspring: Forest and Grassland, Snowy, Mountainous\nEverlook: Strongholds and Cities")
+    Mock.sizeMap(false)
+    equal(at(), "TOP>BOTTOM")
+    Mock.showMap(1437)
+    equal(at(), "TOP>BOTTOM")
+    equal(Mock.mapLine(), "Westfall: Forest and Grassland, Wasteland")
+    -- a map made full-screen while it shows a continent: the label is in place when a zone is next shown
+    Mock.showMap(1414)
+    Mock.sizeMap(true)
+    Mock.showMap(1452)
+    equal(at(), "BOTTOM>BOTTOM")
+end)
+
+scenario("a map that cannot say which view it is in keeps the label inside the map, where it can be seen", function()
+    start(nil, maps)
+    Mock.asBlizzard(function() _G.WorldMapFrame.IsMaximized = nil end)
+    Mock.showMap(1452)
+    local label = _G.AKForeverBiomesMapLabel
+    local point, _, onPoint = label:GetPoint(1)
+    equal(point, "BOTTOM"); equal(onPoint, "BOTTOM")
+    -- nor does a map whose answer fails move it, or raise an error
+    Mock.asBlizzard(function() _G.WorldMapFrame.IsMaximized = function() error("no view") end end)
+    Mock.showMap(1437)
+    point, _, onPoint = label:GetPoint(1)
+    equal(point, "BOTTOM"); equal(onPoint, "BOTTOM")
+    equal(Mock.mapLine(), "Westfall: Forest and Grassland, Wasteland")
+    equal(#Mock.errors, 0)
+end)
+
+scenario("the plate behind the map label is a faint tint, not a dark box", function()
+    start(nil, maps)
+    Mock.showMap(1452)
+    local plate = _G.AKForeverBiomesMapLabel.plate.__color
+    check(plate[1] == 0 and plate[4] > 0 and plate[4] <= 0.35, "a tint behind the words: " .. tostring(plate[4]))
+end)
+
+scenario("a world map without the part the map is drawn in gets the label on its own bottom edge", function()
+    start(nil, maps)
+    Mock.asBlizzard(function() _G.WorldMapFrame.ScrollContainer = nil end)
+    Mock.showMap(1452)
+    local point, on, onPoint = _G.AKForeverBiomesMapLabel:GetPoint(1)
+    equal(point, "TOP"); equal(on, _G.WorldMapFrame); equal(onPoint, "BOTTOM")
+    Mock.sizeMap(true)
+    point, on, onPoint = _G.AKForeverBiomesMapLabel:GetPoint(1)
+    equal(point, "BOTTOM"); equal(on, _G.WorldMapFrame); equal(onPoint, "BOTTOM")
+    equal(Mock.mapLine(), "Winterspring: Forest and Grassland, Snowy, Mountainous\nEverlook: Strongholds and Cities")
 end)
 
 scenario("a continent has no biome to name; a cave's map is read as the zone it lies in", function()
@@ -927,7 +1104,8 @@ scenario("'/biome diag' writes a report with no frame and no secret in it", func
     equal(report.where.zone, "Winterspring")
     equal(report.where.biomes, "Forest and Grassland, Snowy, Mountainous")
     equal(report.where.areas[618], "zone")
-    equal(report.display.minimap, "Forest, Snowy, Mountain")
+    equal(report.display.banner, "Forest, Snowy, Mountain")
+    equal(report.display.place.under, 6); equal(report.display.place.moved, false, "where the banner sits, to be read afterwards")
     equal(report.display.style, nil); equal(report.display.icons, nil)
     equal(report.marks.glowArt, "atlas"); equal(report.marks.halo, true, "which lights this client had, to be read afterwards")
     equal(report.gear.worn[1].item, FROZEN_HEART); equal(report.gear.worn[1].active, true)
@@ -960,7 +1138,7 @@ scenario("a client without the minimap, the map, the hooks or the item calls: th
         state.bags[0][2] = 900060
         state.items[900060] = { name = "Unknown Ring", equip = "INVTYPE_FINGER", lines = { "Equip: +1 in Snowy areas." } }
     end)
-    equal(Mock.minimapLine(), nil)
+    equal(Mock.bannerLine(), nil)
     equal(ns.Where.Text(ns.Where.here.biomes, true, true), "Forest, Snowy, Mountain")
     Mock.openBags()
     Mock.fire("BAG_UPDATE_DELAYED")
@@ -987,7 +1165,7 @@ scenario("a whole session touches nothing of Blizzard's and hooks no method of a
     Mock.advance(0)
     Mock.travel("Tanaris"); Mock.travel("Winterspring", "Everlook")
     Mock.hover(FROZEN_HEART)
-    _G.AKForeverBiomesMinimapLabel:Enter(); _G.AKForeverBiomesMinimapLabel:Leave()
+    _G.AKForeverBiomesBanner:Enter(); _G.AKForeverBiomesBanner:Leave()
     Mock.slash("motion off"); Mock.travel("Tanaris"); Mock.slash("motion on")
     Mock.closeBags()
     Mock.slash("diag")
@@ -1022,6 +1200,60 @@ scenario("somebody's blocked action is written down with the addon it names", fu
     equal(#ns.blockedActions, 2)
     equal(ns.blockedActions[1].addon, "SomeOtherAddon"); equal(ns.blockedActions[1].ours, false)
     equal(ns.blockedActions[2].ours, true); equal(ns.blockedActions[2].fn, "?")
+end)
+
+scenario("another addon can ask where you stand and where a piece's bonus counts", function()
+    local heard = 0
+    local ns, state = start(nil, function(state)
+        state.zone = "Redridge Mountains"
+        state.items[900001] = { name = "Crag Band", equip = "INVTYPE_FINGER", lines = { "Equip: Strength increased by 6 in Mountainous areas." } }
+        state.items[900002] = { name = "Plain Band", equip = "INVTYPE_FINGER", lines = { "+5 Stamina" } }
+    end)
+    local api = _G.AKForeverBiomesAPI
+    equal(api.version, 1)
+    local here = api.Here()
+    check(here.biomes.mountain, "Redridge Mountains are Mountainous")
+    here.biomes.mountain = nil
+    check(api.Here().biomes.mountain, "the answer is a copy: changing it changes nothing here")
+    local biomes = api.Biomes()
+    check(#biomes >= 9, "the biomes that have a place")
+    for _, biome in ipairs(biomes) do
+        check(biome.key ~= "volcanic", "a biome with no place in the game is not offered")
+    end
+    local parts = api.Item(900001)
+    equal(#parts, 1)
+    equal(parts[1].where[1], "mountain")
+    equal(parts[1].set, nil)
+    equal(api.Item(900002), nil, "a piece with no bonus of a place")
+    equal(api.Item("x"), nil)
+    equal(api.Counts(parts[1].where, api.Here()), true)
+    equal(api.Counts(parts[1].where, { biomes = { snowy = true }, zones = {} }), false)
+    equal(api.Counts(nil, nil), false)
+    local set = ns.Data.sets[1]
+    local setParts = api.Item(set.items[1])
+    equal(setParts[#setParts].set.need, set.need, "a set's part says how many pieces it needs")
+    api.OnChange(function() heard = heard + 1 end)
+    Mock.travel("Winterspring", "Everlook")
+    equal(heard, 1, "told when the place changed")
+end)
+
+scenario("another addon's listener that is no function is refused, and one that fails stops nothing here", function()
+    local heard = 0
+    local ns = start(nil, function(state) state.zone = "Redridge Mountains" end)
+    local api = _G.AKForeverBiomesAPI
+    api.OnChange(nil); api.OnChange("fn"); api.OnChange({})
+    api.OnChange(function() error("the other addon broke") end)
+    api.OnChange(function() heard = heard + 1 end)
+    Mock.travel("Winterspring", "Everlook")
+    equal(heard, 1, "the listeners after a failing one are still told")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain, City", "and the banner followed the move")
+    check(api.Here().biomes.snowy, "the place is the new one")
+    Mock.errors = {} -- the failure itself was handed to the game's error handler, as any other is
+    -- answers for what the tables cannot place: no error, a plain no
+    equal(api.Item(nil), nil); equal(api.Item(123456789), nil)
+    equal(api.Counts({}, api.Here()), false)
+    equal(api.Counts({ "snowy" }, {}), false, "a place with neither biomes nor zones")
+    equal(api.Counts({ "snowy" }, { biomes = "x", zones = 5 }), false)
 end)
 
 Mock.realPrint("")

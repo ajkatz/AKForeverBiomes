@@ -1,10 +1,11 @@
--- Display: the biome line under the minimap (where you stand) and the label on the world map (the zone
+-- Display: the biome banner under the minimap (where you stand) and the label on the world map (the zone
 -- you look at).
 --
--- Both are frames of our own. The minimap line is a child of the Minimap itself (as every minimap button
--- addon's frames are) - NOT of MinimapCluster, which sizes itself from its children. The map label is a
--- child of WorldMapFrame, drawn in the strata Blizzard's own map buttons use. Nothing of Blizzard's is
--- moved, resized, hidden or scripted; the map's changes are heard through EventRegistry.
+-- Both are frames of our own. The banner is a child of UIParent, anchored under the Minimap itself (NOT
+-- under MinimapCluster, which sizes itself from its children) until it is Shift-dragged somewhere else
+-- (the place is saved). The map label is a child of WorldMapFrame, drawn in the strata Blizzard's own
+-- map buttons use. Nothing of Blizzard's is moved, resized, hidden or scripted; the map's changes are
+-- heard through EventRegistry.
 local _, ns = ...
 
 local Display = {}
@@ -13,7 +14,7 @@ ns.Display = Display
 local NO_BIOME = "|cff9d9d9dNo biome|r"
 local DULL = "|cff9d9d9d"
 
-Display.stats = { minimap = 0, map = 0 }
+Display.stats = { banner = 0, map = 0 }
 
 ------------------------------------------------------------------------
 -- A tooltip of our own (Blizzard's GameTooltip is never owned or cleared by addon code in this family)
@@ -27,10 +28,26 @@ local function ourTip()
     return tip
 end
 
+-- the middle of a frame on the screen (x, y), or nil when the client does not say
+local function middleOf(frame)
+    if type(frame) ~= "table" or type(frame.GetCenter) ~= "function" then
+        return nil
+    end
+    local ok, x, y = pcall(frame.GetCenter, frame)
+    if not ok then
+        return nil
+    end
+    return ns.ReadableNumber(x), ns.ReadableNumber(y)
+end
+
 local function showTip(owner)
     local t = ourTip()
     local here = ns.Where.here
-    t:SetOwner(owner, "ANCHOR_BOTTOMLEFT")
+    -- under the banner, to its left (the minimap's side of the screen), while it sits in the upper half of
+    -- the screen; above it in the lower half
+    local _, middle = middleOf(owner)
+    local height = ns.ReadableNumber(ns.First(UIParent.GetHeight, UIParent))
+    t:SetOwner(owner, (middle and height and middle < height / 2) and "ANCHOR_TOP" or "ANCHOR_BOTTOMLEFT")
     t:AddLine(here.sub and here.zone and (here.sub .. ", " .. here.zone) or here.zone or here.sub or "Biome")
     local biomes = ns.Where.Ordered(here.biomes)
     if #biomes == 0 then
@@ -55,13 +72,17 @@ local function showTip(owner)
         end
     end
     -- (gear whose bonus does not count here is not listed: the hover says what this place gives you)
+    if owner.canMove then
+        t:AddLine(" ")
+        t:AddLine("Shift-drag to move", 0.62, 0.62, 0.62)
+    end
     t:Show()
 end
 
 ------------------------------------------------------------------------
--- The line under the minimap
+-- The banner
 --
--- The biomes' short names, each in its own colour, a gold diamond between two, on a dark plate that
+-- The biomes' short names, each in its own colour, a gold diamond between two, on a faint plate that
 -- fades out to the sides between two gold hairlines (the look of the game's own zone banners).
 -- Everything is drawn with plain textures of the label's own: no art file ships with the addon.
 ------------------------------------------------------------------------
@@ -71,11 +92,16 @@ local GOLD = { 0.86, 0.71, 0.36 }
 local GREY = { 0.62, 0.62, 0.62 }
 local WHITE = { 1, 1, 1 }
 local BANNER_HEIGHT = 18
-local PLATE = 0.62      -- how dark the banner's plate is
+local PLATE = 0.2       -- how dark the banner's plate is: a tint behind the words, not a shadow
+local LINE = 0.6        -- how strong the two hairlines are at their middle
 local FADE = 22         -- how far the plate takes to fade out, each side
 local PAD = 6           -- plate past the words, before it fades
 local GAP = 5           -- between a name and a diamond
 local DIAMOND = 5
+local UNDER = 6         -- between the minimap's bottom edge and the banner, until it is moved
+local UNDER_COORDS = 22 -- the same when the game's own coordinates line is shown there: a row lower
+local LEVEL = 60        -- drawn above the bars of its own layer: a banner dragged onto an action bar or an
+                        -- XP bar must stay in sight, or it could not be dragged away again
 
 -- '/biome motion off' stills every moving part
 local function moving()
@@ -84,6 +110,28 @@ end
 
 local function coordsShown()
     return ns.First(GetCVar, "minimapShowPlayerCoords") == "1"
+end
+
+-- where the banner sits: the saved place (its bottom middle, counted from the screen's bottom middle),
+-- or under the minimap ('under': how far under its bottom edge)
+function Display.Place()
+    local place = ns.db and ns.db.place
+    if type(place) == "table" and type(place.x) == "number" and type(place.y) == "number" then
+        return { x = place.x, y = place.y, moved = true, level = LEVEL }
+    end
+    return { under = coordsShown() and UNDER_COORDS or UNDER, moved = false, level = LEVEL }
+end
+
+-- the banner was dropped somewhere: keep that place for the next session
+local function savePlace(frame)
+    local x = middleOf(frame)
+    local screenX = middleOf(UIParent)
+    local bottom = ns.ReadableNumber(ns.First(frame.GetBottom, frame))
+    if not (x and screenX and bottom) then
+        return false
+    end
+    ns.db.place = { x = math.floor(x - screenX + 0.5), y = math.floor(bottom + 0.5) }
+    return true
 end
 
 -- a texture of one colour whose alpha runs from one value to another, left to right
@@ -123,19 +171,19 @@ local function buildBanner(frame)
             left:SetHeight(1)
             left:SetPoint(edge .. "LEFT", frame, edge .. "LEFT", 0, 0)
             left:SetPoint(edge .. "RIGHT", frame, edge, 0, 0)
-            fading(left, GOLD, 0, 0.9)
+            fading(left, GOLD, 0, LINE)
             local right = frame:CreateTexture(nil, "BORDER")
             right:SetHeight(1)
             right:SetPoint(edge .. "LEFT", frame, edge, 0, 0)
             right:SetPoint(edge .. "RIGHT", frame, edge .. "RIGHT", 0, 0)
-            fading(right, GOLD, 0.9, 0)
+            fading(right, GOLD, LINE, 0)
             art[#art + 1], art[#art + 2] = left, right
         else
             local line = frame:CreateTexture(nil, "BORDER")
             line:SetHeight(1)
             line:SetPoint(edge .. "LEFT", frame, edge .. "LEFT", 0, 0)
             line:SetPoint(edge .. "RIGHT", frame, edge .. "RIGHT", 0, 0)
-            line:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.55)
+            line:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], LINE * 0.6)
             art[#art + 1] = line
         end
     end
@@ -146,12 +194,13 @@ local function ensureLabel()
     if label then
         return label
     end
-    local minimap = _G.Minimap
-    if type(minimap) ~= "table" or type(minimap.GetObjectType) ~= "function" then
+    if type(UIParent) ~= "table" or type(UIParent.GetObjectType) ~= "function" then
         return nil
     end
-    label = CreateFrame("Frame", "AKForeverBiomesMinimapLabel", minimap)
+    label = CreateFrame("Frame", "AKForeverBiomesBanner", UIParent)
     label:SetSize(60, BANNER_HEIGHT)
+    label:SetFrameStrata("MEDIUM")
+    label:SetFrameLevel(LEVEL)
     label.names, label.diamonds = {}, {}
     label.banner = buildBanner(label)
     -- the line fades in when the biomes change: an animation of the label's own (no timer of ours)
@@ -173,6 +222,32 @@ local function ensureLabel()
             tip:Hide()
         end
     end)
+    -- Shift-drag moves the banner; where it is dropped is saved. A frame of our own that nothing of
+    -- Blizzard's is anchored to: moving it is allowed in combat too.
+    if type(label.SetMovable) == "function" and type(label.RegisterForDrag) == "function"
+        and type(label.StartMoving) == "function" and type(label.StopMovingOrSizing) == "function" then
+        label:SetMovable(true)
+        if type(label.SetClampedToScreen) == "function" then
+            label:SetClampedToScreen(true)
+        end
+        label:RegisterForDrag("LeftButton")
+        label.canMove = true
+        label:SetScript("OnDragStart", function(self)
+            if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() == true then
+                self.dragging = true
+                self:StartMoving()
+            end
+        end)
+        label:SetScript("OnDragStop", function(self)
+            if not self.dragging then
+                return
+            end
+            self:StopMovingOrSizing()
+            self.dragging = false
+            ns.SafeCall(savePlace, self)
+            ns.SafeCall(Display.ApplyBanner, Display)
+        end)
+    end
     return label
 end
 
@@ -234,10 +309,19 @@ local function layBanner(frame, biomes)
     return total + 2 * (PAD + FADE)
 end
 
-function Display:ApplyMinimap()
+function Display:ApplyBanner()
     if not ns:GetOption("minimap") then
         if label then
             label:Hide()
+        end
+        return
+    end
+    local place = Display.Place()
+    local minimap = _G.Minimap
+    local hasMinimap = type(minimap) == "table" and type(minimap.GetObjectType) == "function"
+    if not place.moved and not hasMinimap then
+        if label then
+            label:Hide() -- (a client without the minimap: there is nothing to sit under)
         end
         return
     end
@@ -248,23 +332,58 @@ function Display:ApplyMinimap()
     local here = ns.Where.here
     local biomes = ns.Where.Ordered(here.biomes)
     frame:SetSize(layBanner(frame, biomes), BANNER_HEIGHT)
-    frame:ClearAllPoints()
-    -- under the minimap; a row lower when the game's own coordinates line is there
-    frame:SetPoint("TOP", _G.Minimap, "BOTTOM", 0, coordsShown() and -22 or -6)
+    if not frame.dragging then -- (a banner in the hand is left where the mouse has it)
+        frame:ClearAllPoints()
+        if place.moved then
+            frame:SetPoint("BOTTOM", UIParent, "BOTTOM", place.x, place.y)
+        else
+            frame:SetPoint("TOP", minimap, "BOTTOM", 0, -place.under)
+        end
+    end
     frame:Show()
     local words = #biomes > 0 and ns.Where.Text(here.biomes, true, true) or "No biome"
-    if moving() and frame.fadeIn and self.minimapText and self.minimapText ~= words then
+    if moving() and frame.fadeIn and self.bannerText and self.bannerText ~= words then
         frame.fadeIn:Stop()
         frame.fadeIn:Play()
     end
-    self.minimapText = words
-    self.stats.minimap = self.stats.minimap + 1
+    self.bannerText = words
+    self.stats.banner = self.stats.banner + 1
 end
 
 ------------------------------------------------------------------------
--- The label on the world map
+-- The label on the world map. The top middle of the map is where the game writes the name of the
+-- area under the mouse, and the bottom corners hold its coordinates and buttons, so:
+--   full-screen map: inside the map, at its bottom middle - wide enough to clear both corners;
+--   small map window: under the window, off the map - there the bottom middle is too narrow, and the
+--   label ran into the game's "Player:" coordinates.
 ------------------------------------------------------------------------
 local mapLabel
+
+local MAP_GAP = 8       -- full-screen: between the map's bottom edge and the label, inside the map
+local MAP_UNDER = 10    -- small window: between the map's bottom edge and the label under it, which
+                        -- clears the window's border
+local MAP_PLATE = 0.3   -- how dark the plate behind the words is: a tint, the map shows through
+
+-- which place the label takes. Only a map that SAYS it is small gets the label under it: under a
+-- full-screen map it would be off the screen, so a client that does not answer keeps it inside.
+local function mapPlaceOf(map)
+    return ns.First(map.IsMaximized, map) == false and "under" or "inside"
+end
+
+local function placeMapLabel(frame, map)
+    local place = mapPlaceOf(map)
+    if frame.place == place then
+        return
+    end
+    frame.place = place
+    local anchor = type(map.ScrollContainer) == "table" and map.ScrollContainer or map
+    frame:ClearAllPoints()
+    if place == "under" then
+        frame:SetPoint("TOP", anchor, "BOTTOM", 0, -MAP_UNDER)
+    else
+        frame:SetPoint("BOTTOM", anchor, "BOTTOM", 0, MAP_GAP)
+    end
+end
 
 local function ensureMapLabel()
     if mapLabel then
@@ -277,13 +396,11 @@ local function ensureMapLabel()
     mapLabel = CreateFrame("Frame", "AKForeverBiomesMapLabel", map)
     mapLabel:SetFrameStrata("HIGH") -- where Blizzard's own buttons on the map are drawn
     mapLabel:SetSize(200, 18)
-    local anchor = type(map.ScrollContainer) == "table" and map.ScrollContainer or map
-    mapLabel:SetPoint("TOP", anchor, "TOP", 0, -8)
     mapLabel.plate = mapLabel:CreateTexture(nil, "BACKGROUND")
     mapLabel.plate:SetAllPoints(mapLabel)
-    mapLabel.plate:SetColorTexture(0, 0, 0, 0.6)
+    mapLabel.plate:SetColorTexture(0, 0, 0, MAP_PLATE)
     mapLabel.text = mapLabel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    mapLabel.text:SetPoint("TOP", mapLabel, "TOP", 0, -4)
+    mapLabel.text:SetPoint("BOTTOM", mapLabel, "BOTTOM", 0, 4)
     mapLabel.text:SetJustifyH("CENTER")
     mapLabel:SetScript("OnShow", function()
         ns.SafeCall(Display.ApplyMap, Display)
@@ -331,6 +448,8 @@ function Display:ApplyMap()
     if not frame then
         return
     end
+    placeMapLabel(frame, map)
+    self.mapPlace = frame.place
     local mapID = ns.ReadableNumber(ns.First(map.GetMapID, map))
     local words, count = nil, 0
     if mapID then
@@ -352,8 +471,8 @@ end
 ------------------------------------------------------------------------
 -- Wiring
 ------------------------------------------------------------------------
-local function applyMinimap()
-    Display:ApplyMinimap()
+local function applyBanner()
+    Display:ApplyBanner()
 end
 
 local function applyMap()
@@ -368,26 +487,40 @@ local function listenToMap()
     registered = true
     EventRegistry:RegisterCallback("MapCanvas.MapSet", applyMap, Display)
     EventRegistry:RegisterCallback("WorldMapOnShow", applyMap, Display)
+    EventRegistry:RegisterCallback("WorldMapMinimized", applyMap, Display)
+    EventRegistry:RegisterCallback("WorldMapMaximized", applyMap, Display)
 end
 Display.listening = function()
     return registered
 end
 
 ns:Listen("LOGIN", function()
-    applyMinimap()
+    applyBanner()
     listenToMap()
     applyMap()
 end)
-ns:Listen("BIOME_CHANGED", applyMinimap)
+ns:Listen("BIOME_CHANGED", applyBanner)
 ns:Listen("OPTION_CHANGED", function(key)
     if key == "minimap" then
-        applyMinimap()
+        applyBanner()
     elseif key == "map" then
         applyMap()
     end
 end)
+
 ns:On("CVAR_UPDATE", function(_, name)
     if ns.ReadableString(name) == "minimapShowPlayerCoords" then
-        applyMinimap()
+        applyBanner()
     end
+end)
+
+-- '/biome place reset' puts a moved banner back under the minimap
+ns:RegisterCommand("place", "reset: the banner back under the minimap (Shift-drag moves it)", function(rest)
+    if string.lower(rest or "") == "reset" then
+        ns.db.place = nil
+        applyBanner()
+        ns:Print("The banner is back under the minimap.")
+        return
+    end
+    ns:Print("Hold Shift and drag the banner to move it. '/biome place reset' puts it back under the minimap.")
 end)

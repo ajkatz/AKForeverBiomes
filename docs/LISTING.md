@@ -11,12 +11,13 @@
 Forever's gear can be stronger "in Snowy areas", "in Forest and Grassland areas", "in Strongholds and
 Cities" ... and the game never tells you which of those the ground under your feet is. This addon does.
 
-- **Under the minimap:** the biomes of the place you stand in, always - a small banner in the manner of
+- **Under the minimap (Shift-drag to move):** the biomes of the place you stand in, always - a small banner in the manner of
   the game's own zone banners: each biome's name in its own colour, gold diamonds between. It fades in
   afresh when you cross into other biomes. Hover it for the full names and for what you carry that counts
   there.
 - **On the world map:** the biomes of the zone you are looking at, and the towns inside that add one
-  (Winterspring: Forest and Grassland, Snowy, Mountainous / Everlook: Strongholds and Cities).
+  (Winterspring: Forest and Grassland, Snowy, Mountainous / Everlook: Strongholds and Cities) - at the
+  bottom of the full-screen map, just under the small map window.
 - **A green border on boosted gear, and a glow that breathes over it:** in the bags, in the bank and on
   the character sheet - the gear whose bonus counts right here. Leave the biome and it goes.
 - **A line on the item's tooltip:** "Biome bonus active here (Snowy)", in green, when the bonus counts
@@ -41,6 +42,7 @@ tooltip (English wording only).
 | `/biome` | the biomes where you stand, and your gear that is boosted there |
 | `/biome zones <biome>` | the places of a biome (`forest`, `swamp`, `wasteland`, `desert`, `snowy`, `mountain`, `haunted`, `cavern`, `city`, `volcanic`) |
 | `/biome minimap on/off` | the banner under the minimap |
+| `/biome place reset` | a moved banner back under the minimap |
 | `/biome map on/off` | the label on the world map |
 | `/biome bags on/off`, `/biome bank on/off`, `/biome character on/off` | the borders in each window |
 | `/biome tooltip on/off` | the line on an item's tooltip |

@@ -18,7 +18,7 @@ local Mock = {}
 
 local REAL_PRINT = print
 local ADDON = "AKForeverBiomes"
-local FILES = { "Core.lua", "Data.lua", "Where.lua", "Gear.lua", "Display.lua", "Marks.lua", "Tooltip.lua", "Diagnostics.lua" }
+local FILES = { "Core.lua", "Data.lua", "Where.lua", "Gear.lua", "Api.lua", "Display.lua", "Marks.lua", "Tooltip.lua", "Diagnostics.lua" }
 
 Mock.SECRET = setmetatable({}, { __tostring = function() return "<SECRET>" end })
 Mock.realPrint = REAL_PRINT
@@ -92,6 +92,37 @@ function methods.IsVisible(self)
 end
 function methods.SetParent(self, parent) self.__parent = parent end
 function methods.GetParent(self) return self.__parent end
+-- moving a frame with the mouse: Mock.drag says where it was dropped
+function methods.SetMovable(self, on) self.__movable = on end
+function methods.SetClampedToScreen(self, on) self.__clamped = on end
+function methods.RegisterForDrag(self, button) self.__dragButton = button end
+function methods.StartMoving(self)
+    if not self.__movable then error("StartMoving on a frame that is not movable") end
+    self.__moving = true
+end
+function methods.StopMovingOrSizing(self) self.__moving = false end
+-- the middle of a frame and its bottom edge on the screen (the screen itself: 1024 x 768)
+function methods.GetCenter(self)
+    if self.__center then return self.__center[1], self.__center[2] end
+    if not self.__parent then return (self.__width or 0) / 2, (self.__height or 0) / 2 end
+    local point = self.__points[1]
+    if point and point[1] == "BOTTOM" and point[3] == "BOTTOM" and point[2] and not point[2].__parent then
+        return (point[2].__width or 0) / 2 + (point[4] or 0), (point[5] or 0) + (self.__height or 0) / 2
+    end
+    -- hung under another frame: its top on that frame's bottom edge
+    if point and point[1] == "TOP" and point[3] == "BOTTOM" and point[2] and point[2].__center then
+        local other = point[2]
+        return other.__center[1] + (point[4] or 0),
+            other.__center[2] - (other.__height or 0) / 2 + (point[5] or 0) - (self.__height or 0) / 2
+    end
+    return nil
+end
+function methods.GetBottom(self)
+    if self.__center then return self.__center[2] - (self.__height or 0) / 2 end
+    if not self.__parent then return 0 end
+    local point = self.__points[1]
+    return point and point[1] == "BOTTOM" and (point[5] or 0) or nil
+end
 function methods.SetFrameStrata(self, s) self.__strata = s end
 function methods.SetFrameLevel(self, level) self.__level = level end
 function methods.GetFrameLevel(self) return self.__level or 1 end
@@ -302,6 +333,8 @@ function Mock.install(options)
     global("GetBuildInfo", function() return "1.60.1", "71309", "Dec 1 2026", 16001 end)
     global("InCombatLockdown", function() return false end)
     global("UIParent", newWidget("Frame", "UIParent"))
+    UIParent.__width, UIParent.__height = 1024, 768
+    global("IsShiftKeyDown", function() return state.shift == true end)
     global("CreateFrame", function(kind, name, parent)
         return newWidget(kind, name, parent)
     end)
@@ -447,12 +480,15 @@ function Mock.install(options)
     -- Blizzard's frames
     if not options.noMinimap then
         local cluster = blizzardFrame("Frame", "MinimapCluster", UIParent)
-        blizzardFrame("Minimap", "Minimap", cluster)
+        local minimap = blizzardFrame("Minimap", "Minimap", cluster)
+        minimap.__width, minimap.__height, minimap.__center = 198, 198, { 900, 640 } -- the top right corner
     end
     if not options.noWorldMap then
         local map = blizzardFrame("Frame", "WorldMapFrame", UIParent)
         map.__shown = false
         map.ScrollContainer = blizzardFrame("ScrollFrame", nil, map)
+        map.__maximized = false -- the small window, until Mock.sizeMap(true)
+        map.IsMaximized = function(self) return self.__maximized == true end
     end
     local combined = blizzardFrame("Frame", "ContainerFrameCombinedBags", UIParent)
     combined.__shown = false
@@ -711,6 +747,25 @@ function Mock.hover(item, data)
     return out
 end
 
+-- the mouse drags a frame and drops it with its middle at (x, y); shift: whether Shift is held.
+-- Returns whether the frame let itself be moved.
+function Mock.drag(frame, x, y, shift)
+    Mock.state.shift = shift == true
+    if frame.__dragButton and frame.__scripts.OnDragStart then
+        frame.__scripts.OnDragStart(frame, "LeftButton")
+    end
+    local moved = frame.__moving == true
+    if moved then
+        frame.__center = { x, y } -- (the client re-anchors a moved frame where it was dropped)
+    end
+    if frame.__dragButton and frame.__scripts.OnDragStop then
+        frame.__scripts.OnDragStop(frame)
+    end
+    frame.__center = nil
+    Mock.state.shift = false
+    return moved
+end
+
 function Mock.slash(text)
     SlashCmdList.AKFOREVERBIOMES(text or "")
 end
@@ -722,10 +777,10 @@ function Mock.plain(text)
     return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
 
--- the line under the minimap: the names on screen ("Forest, Snowy"; "" when it shows no name), or nil
+-- the banner: the names on screen ("Forest, Snowy"; "" when it shows no name), or nil
 -- when the line itself is not on screen
-function Mock.minimapLine()
-    local label = _G.AKForeverBiomesMinimapLabel
+function Mock.bannerLine()
+    local label = _G.AKForeverBiomesBanner
     if not label or not label:IsVisible() then
         return nil
     end
@@ -740,7 +795,7 @@ end
 
 -- the banner's art on screen: how many diamonds, hairlines and plate pieces
 function Mock.bannerArt()
-    local label = _G.AKForeverBiomesMinimapLabel
+    local label = _G.AKForeverBiomesBanner
     local art = { diamonds = 0, pieces = 0, fading = 0 }
     if not label or not label:IsVisible() then
         return art
@@ -759,6 +814,15 @@ function Mock.bannerArt()
         end
     end
     return art
+end
+
+-- the world map made full-screen (true) or small again (false), as its corner button does
+function Mock.sizeMap(maximized)
+    local map = _G.WorldMapFrame
+    Mock.asBlizzard(function() map.__maximized = maximized end)
+    for _, callback in ipairs(Mock.callbacks[maximized and "WorldMapMaximized" or "WorldMapMinimized"] or {}) do
+        callback.fn(callback.owner)
+    end
 end
 
 -- the label on the world map: its words, or nil when nothing is to be seen

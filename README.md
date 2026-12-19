@@ -13,11 +13,13 @@ or the zip from the [GitHub release](https://github.com/ajkatz/AKForeverBiomes/r
 ## What it does
 
 - **Under the minimap:** the biomes of the place you stand in, always - a small banner in the manner of
-  the game's own zone banners: each biome's name in its own colour, gold diamonds between, on a dark plate
-  that fades out to the sides. It fades in afresh when you cross into other biomes. Hover it for the full
-  names and for what you carry that counts there.
+  the game's own zone banners: each biome's name in its own colour, gold diamonds between, on a faint
+  plate that fades out to the sides. It fades in afresh when you cross into other biomes. Hover it for
+  the full names and for what you carry that counts there. Hold Shift and drag it to put it somewhere
+  else.
 - **On the world map:** the biomes of the zone you are looking at, and the towns inside that add one
-  (`Winterspring: Forest and Grassland, Snowy, Mountainous` / `Everlook: Strongholds and Cities`).
+  (`Winterspring: Forest and Grassland, Snowy, Mountainous` / `Everlook: Strongholds and Cities`) - at
+  the bottom of the full-screen map, just under the small map window.
 - **A green border on boosted gear, and a glow that breathes over it:** in the bags, in the bank and on
   the character sheet - the gear whose bonus counts *right here*. The border stays steady while green
   light swells and ebbs over the slot: a halo round it, a glow inside it, a wash over the icon. Leave the
@@ -41,13 +43,14 @@ zone (Everlook is a City). `/biome zones snowy` lists the places of a biome.
 | --- | --- |
 | `/biome` | the biomes where you stand, and your gear that is boosted there |
 | `/biome zones <biome>` | the places of a biome (`forest`, `swamp`, `wasteland`, `desert`, `snowy`, `mountain`, `haunted`, `cavern`, `city`, `volcanic`) |
-| `/biome minimap on\|off` | the line under the minimap |
+| `/biome minimap on\|off` | the banner under the minimap |
+| `/biome place reset` | a moved banner back under the minimap |
 | `/biome map on\|off` | the label on the world map |
 | `/biome bags on\|off` | the borders in the bags |
 | `/biome bank on\|off` | the borders in the bank |
 | `/biome character on\|off` | the borders on the character sheet |
 | `/biome tooltip on\|off` | the line on an item's tooltip |
-| `/biome motion on\|off` | the moving parts: the glow on boosted gear, the fade of the line under the minimap (off: all still) |
+| `/biome motion on\|off` | the moving parts: the glow on boosted gear, the fade of the banner (off: all still) |
 | `/biome diag` | write a report into the saved file (read after `/reload`) |
 
 `/biomes` is the same command. Settings are account-wide.

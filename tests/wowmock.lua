@@ -255,7 +255,7 @@ Mock.blizzardFrame = blizzardFrame
 
 ------------------------------------------------------------------------
 -- Install: a fresh client. options: db (the saved table from an earlier session), version,
--- noMinimap, noWorldMap, noEventRegistry, noTooltipHook, noTimer, noExplore (no map exploration API),
+-- noMinimap, noTargetFrame, noWorldMap, noEventRegistry, noTooltipHook, noTimer, noExplore (no map exploration API),
 -- noItemTooltips (no C_TooltipInfo), noBagHook (no UpdateContainerFrameAnchors)
 ------------------------------------------------------------------------
 local GLOBALS = {}
@@ -482,6 +482,12 @@ function Mock.install(options)
         local cluster = blizzardFrame("Frame", "MinimapCluster", UIParent)
         local minimap = blizzardFrame("Minimap", "Minimap", cluster)
         minimap.__width, minimap.__height, minimap.__center = 198, 198, { 900, 640 } -- the top right corner
+    end
+    if not options.noTargetFrame then
+        -- the target frame has its place on the screen whether or not there is a target (none: hidden)
+        local target = blizzardFrame("Button", "TargetFrame", UIParent)
+        target.__width, target.__height, target.__center = 232, 100, { 400, 680 } -- the top left, by the player's
+        target.__shown = false
     end
     if not options.noWorldMap then
         local map = blizzardFrame("Frame", "WorldMapFrame", UIParent)
@@ -778,9 +784,9 @@ function Mock.plain(text)
 end
 
 -- the banner: the names on screen ("Forest, Snowy"; "" when it shows no name), or nil
--- when the line itself is not on screen
-function Mock.bannerLine()
-    local label = _G.AKForeverBiomesBanner
+-- when the line itself is not on screen. second: read the second banner instead.
+function Mock.bannerLine(second)
+    local label = second and _G.AKForeverBiomesSecondBanner or not second and _G.AKForeverBiomesBanner
     if not label or not label:IsVisible() then
         return nil
     end
@@ -794,8 +800,8 @@ function Mock.bannerLine()
 end
 
 -- the banner's art on screen: how many diamonds, hairlines and plate pieces
-function Mock.bannerArt()
-    local label = _G.AKForeverBiomesBanner
+function Mock.bannerArt(second)
+    local label = second and _G.AKForeverBiomesSecondBanner or not second and _G.AKForeverBiomesBanner
     local art = { diamonds = 0, pieces = 0, fading = 0 }
     if not label or not label:IsVisible() then
         return art

@@ -139,6 +139,13 @@ function Diagnostics:Collect()
         display = {
             banner = ns.Display.bannerText or false,
             place = ns.Display.Place and ns.Display.Place() or false,
+            shape = ns.Display.Shape and ns.Display.Shape() or false, -- grow, rows (0: one row), rows drawn
+            second = { -- the second banner: whether it is on, its words, where it sits, its shape
+                on = ns:GetOption("second") == true,
+                text = ns.Display.secondText or false,
+                place = ns.Display.Place and ns.Display.Place("second") or false,
+                shape = ns.Display.Shape and ns.Display.Shape("second") or false,
+            },
             motion = ns:GetOption("motion") ~= false,
             map = ns.Display.mapText or false,
             mapID = ns.Display.mapID or false,

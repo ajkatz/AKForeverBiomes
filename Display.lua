@@ -6,6 +6,10 @@
 -- (the place is saved). The map label is a child of WorldMapFrame, drawn in the strata Blizzard's own
 -- map buttons use. Nothing of Blizzard's is moved, resized, hidden or scripted; the map's changes are
 -- heard through EventRegistry.
+--
+-- '/biome second on' adds a SECOND banner: the same words in the same look, with its own switch and its
+-- own saved place, to Shift-drag wherever the eyes are in a fight (by the target frame, by the player
+-- frame, over the bars) while the first one stays under the minimap.
 local _, ns = ...
 
 local Display = {}
@@ -14,7 +18,7 @@ ns.Display = Display
 local NO_BIOME = "|cff9d9d9dNo biome|r"
 local DULL = "|cff9d9d9d"
 
-Display.stats = { banner = 0, map = 0 }
+Display.stats = { banner = 0, second = 0, map = 0 }
 
 ------------------------------------------------------------------------
 -- A tooltip of our own (Blizzard's GameTooltip is never owned or cleared by addon code in this family)
@@ -86,13 +90,28 @@ end
 -- fades out to the sides between two gold hairlines (the look of the game's own zone banners).
 -- Everything is drawn with plain textures of the label's own: no art file ships with the addon.
 ------------------------------------------------------------------------
-local label
+-- the two banners: the frame's name, the switch that shows it, where its place is saved, its counter,
+-- and the two settings of its shape (which way it grows, how many biomes it puts in a row)
+local BANNERS = {
+    main = { frame = "AKForeverBiomesBanner", option = "minimap", saved = "place", stat = "banner",
+        growKey = "grow", rowsKey = "rows", says = "The banner" },
+    second = { frame = "AKForeverBiomesSecondBanner", option = "second", saved = "place2", stat = "second",
+        growKey = "grow2", rowsKey = "rows2", says = "The second banner" },
+}
+local labels = {} -- [which] = the banner's frame, once it was made
+
+-- Which way a banner grows when its words get longer: from its middle out to both sides, to the right
+-- (its left edge stays put) or to the left (its right edge stays put). More rows always go downwards:
+-- the top row stays where it is.
+local GROWS = { middle = true, right = true, left = true }
+local MOST_IN_ROW = 9   -- '/biome rows 1' .. '/biome rows 9'; 0 = no limit: one row
 
 local GOLD = { 0.86, 0.71, 0.36 }
 local GREY = { 0.62, 0.62, 0.62 }
 local WHITE = { 1, 1, 1 }
 local BANNER_HEIGHT = 18
-local PLATE = 0.2       -- how dark the banner's plate is: a tint behind the words, not a shadow
+local ROW_STEP = 14     -- from one row of names to the next, in a banner of several rows
+local PLATE = 0.2      -- how dark the banner's plate is: a tint behind the words, not a shadow
 local LINE = 0.6        -- how strong the two hairlines are at their middle
 local FADE = 22         -- how far the plate takes to fade out, each side
 local PAD = 6           -- plate past the words, before it fades
@@ -102,6 +121,17 @@ local UNDER = 6         -- between the minimap's bottom edge and the banner, unt
 local UNDER_COORDS = 22 -- the same when the game's own coordinates line is shown there: a row lower
 local LEVEL = 60        -- drawn above the bars of its own layer: a banner dragged onto an action bar or an
                         -- XP bar must stay in sight, or it could not be dragged away again
+local UNDER_TARGET = 4  -- the second banner, until it is moved: this far under the target frame
+local DROP = 140        -- ... or, on a screen without that frame, this far under the screen's top edge
+
+-- a frame of the game's by its global name, or nil
+local function gameFrame(name)
+    local frame = _G[name]
+    if type(frame) == "table" and type(frame.GetObjectType) == "function" then
+        return frame
+    end
+    return nil
+end
 
 -- '/biome motion off' stills every moving part
 local function moving()
@@ -112,17 +142,56 @@ local function coordsShown()
     return ns.First(GetCVar, "minimapShowPlayerCoords") == "1"
 end
 
--- where the banner sits: the saved place (its bottom middle, counted from the screen's bottom middle),
--- or under the minimap ('under': how far under its bottom edge)
-function Display.Place()
-    local place = ns.db and ns.db.place
+-- where a banner sits ('main', the default, or 'second'): the saved place (its bottom middle, counted
+-- from the screen's bottom middle), or its home until it is moved - 'under': how far under the bottom
+-- edge of the minimap (the first banner) or of the target frame (the second); 'drop': how far under
+-- the top of the screen (the second, where the target frame has no place on the screen)
+--
+-- A saved place is the point that stays put: x = the banner's middle, or the edge it grows away from
+-- ('grow' says which the place was saved for); y = the bottom of its top row.
+function Display.Place(which)
+    local spec = BANNERS[which] or BANNERS.main
+    local place = ns.db and ns.db[spec.saved]
     if type(place) == "table" and type(place.x) == "number" and type(place.y) == "number" then
-        return { x = place.x, y = place.y, moved = true, level = LEVEL }
+        return { x = place.x, y = place.y, moved = true, level = LEVEL, grow = GROWS[place.grow] and place.grow or "middle" }
     end
-    return { under = coordsShown() and UNDER_COORDS or UNDER, moved = false, level = LEVEL }
+    if spec == BANNERS.second then
+        local target = gameFrame("TargetFrame")
+        if target and middleOf(target) then
+            return { under = UNDER_TARGET, moved = false, level = LEVEL, home = "target" }
+        end
+        return { drop = DROP, moved = false, level = LEVEL, home = "screen" }
+    end
+    return { under = coordsShown() and UNDER_COORDS or UNDER, moved = false, level = LEVEL, home = "minimap" }
 end
 
--- the banner was dropped somewhere: keep that place for the next session
+-- a banner's shape: which way it grows, the most biomes it puts in one row (0: no limit, one row), and
+-- how many rows it has on screen now. A setting that is no setting (a file edited by hand) is the default.
+function Display.Shape(which)
+    which = BANNERS[which] and which or "main"
+    local spec = BANNERS[which]
+    local grow, rows = ns:GetOption(spec.growKey), ns:GetOption(spec.rowsKey)
+    if not GROWS[grow] then
+        grow = "middle"
+    end
+    if type(rows) ~= "number" or rows < 1 or rows > MOST_IN_ROW or rows % 1 ~= 0 then
+        rows = 0
+    end
+    local frame = labels[which]
+    return { grow = grow, rows = rows, drawn = frame and frame.rows or 0 }
+end
+
+-- the side of the banner that stays put, as the anchor's name wants it: "" (the middle), "LEFT", "RIGHT"
+local function sideOf(grow)
+    return grow == "right" and "LEFT" or grow == "left" and "RIGHT" or ""
+end
+
+-- how far the point that stays put is from the banner's middle, for a banner this wide
+local function fromMiddle(grow, width)
+    return grow == "right" and -width / 2 or grow == "left" and width / 2 or 0
+end
+
+-- a banner was dropped somewhere: keep that place for the next session
 local function savePlace(frame)
     local x = middleOf(frame)
     local screenX = middleOf(UIParent)
@@ -130,8 +199,27 @@ local function savePlace(frame)
     if not (x and screenX and bottom) then
         return false
     end
-    ns.db.place = { x = math.floor(x - screenX + 0.5), y = math.floor(bottom + 0.5) }
+    local grow = Display.Shape(frame.which).grow
+    local below = (frame.tall or BANNER_HEIGHT) - BANNER_HEIGHT -- the rows under the top one
+    ns.db[BANNERS[frame.which].saved] = {
+        x = math.floor(x - screenX + fromMiddle(grow, frame.wide or 0) + 0.5),
+        y = math.floor(bottom + below + 0.5),
+        grow = grow ~= "middle" and grow or nil,
+    }
     return true
+end
+
+-- A place saved for another way of growing is counted over once, with the banner as wide as it is now:
+-- switching between middle, right and left leaves the banner where it is, and only what it does next
+-- changes.
+local function settle(spec, place, grow, width)
+    if place.grow == grow then
+        return place
+    end
+    local middle = place.x - fromMiddle(place.grow, width)
+    place.x, place.grow = math.floor(middle + fromMiddle(grow, width) + 0.5), grow
+    ns.db[spec.saved] = { x = place.x, y = place.y, grow = grow ~= "middle" and grow or nil }
+    return place
 end
 
 -- a texture of one colour whose alpha runs from one value to another, left to right
@@ -190,14 +278,16 @@ local function buildBanner(frame)
     return art
 end
 
-local function ensureLabel()
-    if label then
-        return label
+local function ensureLabel(which)
+    if labels[which] then
+        return labels[which]
     end
     if type(UIParent) ~= "table" or type(UIParent.GetObjectType) ~= "function" then
         return nil
     end
-    label = CreateFrame("Frame", "AKForeverBiomesBanner", UIParent)
+    local label = CreateFrame("Frame", BANNERS[which].frame, UIParent)
+    label.which = which
+    labels[which] = label
     label:SetSize(60, BANNER_HEIGHT)
     label:SetFrameStrata("MEDIUM")
     label:SetFrameLevel(LEVEL)
@@ -245,7 +335,7 @@ local function ensureLabel()
             self:StopMovingOrSizing()
             self.dragging = false
             ns.SafeCall(savePlace, self)
-            ns.SafeCall(Display.ApplyBanner, Display)
+            ns.SafeCall(Display.ApplyBanner, Display, self.which)
         end)
     end
     return label
@@ -272,10 +362,17 @@ local function diamondAt(frame, index)
     return diamond
 end
 
--- the banner's words: a name per biome (or the grey "No biome"), diamonds between. Returns the label's width.
-local function layBanner(frame, biomes)
+-- the banner's words: a name per biome (or the grey "No biome"), a diamond between two names of a row.
+-- perRow: the most names in one row (0: all in one row); a row that is full is followed by another
+-- under it. grow: rows are centred ('middle'), or start at the left edge ('right') or end at the right
+-- edge ('left') - the side that stays put. Returns the label's width, its height and its rows.
+local function layBanner(frame, biomes, grow, perRow)
     local count = math.max(1, #biomes)
-    local widths, total = {}, (count - 1) * (DIAMOND + 2 * GAP)
+    if perRow < 1 then
+        perRow = count
+    end
+    local rows = math.ceil(count / perRow)
+    local widths, rowWidths, widest = {}, {}, 0
     for index = 1, count do
         local biome = biomes[index]
         local color = biome and (ns.Where.COLORS[biome.key] or WHITE) or GREY
@@ -283,19 +380,31 @@ local function layBanner(frame, biomes)
         name:SetText(biome and biome.short or "No biome")
         name:SetTextColor(color[1], color[2], color[3])
         widths[index] = name:GetStringWidth() or 0
-        total = total + widths[index]
+        local row = math.floor((index - 1) / perRow) + 1
+        rowWidths[row] = (rowWidths[row] and rowWidths[row] + DIAMOND + 2 * GAP or 0) + widths[index]
+        widest = math.max(widest, rowWidths[row])
     end
-    local x = -total / 2
+    local height = BANNER_HEIGHT + (rows - 1) * ROW_STEP
+    -- names and diamonds are placed from the side of the label that stays put, row by row from the top
+    local side = sideOf(grow)
+    local from = side == "" and "CENTER" or side
+    local x, y, diamonds = 0, 0, 0
     for index = 1, count do
+        local row = math.floor((index - 1) / perRow) + 1
+        if (index - 1) % perRow == 0 then -- (the first name of a row)
+            x = side == "LEFT" and (PAD + FADE) or side == "RIGHT" and -(PAD + FADE) - rowWidths[row] or -rowWidths[row] / 2
+            y = (height - BANNER_HEIGHT) / 2 - (row - 1) * ROW_STEP
+        end
         local name = frame.names[index]
         name:ClearAllPoints()
-        name:SetPoint("LEFT", frame, "CENTER", math.floor(x + 0.5), 0)
+        name:SetPoint("LEFT", frame, from, math.floor(x + 0.5), y)
         name:Show()
         x = x + widths[index]
-        if index < count then
-            local diamond = diamondAt(frame, index)
+        if index % perRow ~= 0 and index < count then -- (another name follows in this row)
+            diamonds = diamonds + 1
+            local diamond = diamondAt(frame, diamonds)
             diamond:ClearAllPoints()
-            diamond:SetPoint("CENTER", frame, "CENTER", math.floor(x + GAP + DIAMOND / 2 + 0.5), 0)
+            diamond:SetPoint("CENTER", frame, from, math.floor(x + GAP + DIAMOND / 2 + 0.5), y)
             diamond:Show()
             x = x + DIAMOND + 2 * GAP
         end
@@ -303,51 +412,74 @@ local function layBanner(frame, biomes)
     for index = count + 1, #frame.names do
         frame.names[index]:Hide()
     end
-    for index = count, #frame.diamonds do
+    for index = diamonds + 1, #frame.diamonds do
         frame.diamonds[index]:Hide()
     end
-    return total + 2 * (PAD + FADE)
+    return widest + 2 * (PAD + FADE), height, rows
 end
 
-function Display:ApplyBanner()
-    if not ns:GetOption("minimap") then
+-- draws one banner: 'main' (the default) or 'second'
+function Display:ApplyBanner(which)
+    which = BANNERS[which] and which or "main"
+    local spec = BANNERS[which]
+    local label = labels[which]
+    if not ns:GetOption(spec.option) then
         if label then
             label:Hide()
         end
         return
     end
-    local place = Display.Place()
-    local minimap = _G.Minimap
-    local hasMinimap = type(minimap) == "table" and type(minimap.GetObjectType) == "function"
-    if not place.moved and not hasMinimap then
-        if label then
-            label:Hide() -- (a client without the minimap: there is nothing to sit under)
+    local place = Display.Place(which)
+    -- what a banner that was never moved hangs under: the minimap, the target frame; nil = the screen
+    local home
+    if place.home == "minimap" then
+        home = gameFrame("Minimap")
+        if not home then
+            if label then
+                label:Hide() -- (a client without the minimap: there is nothing to sit under)
+            end
+            return
         end
-        return
+    elseif place.home == "target" then
+        home = gameFrame("TargetFrame")
     end
-    local frame = ensureLabel()
+    local frame = ensureLabel(which)
     if not frame then
         return
     end
     local here = ns.Where.here
     local biomes = ns.Where.Ordered(here.biomes)
-    frame:SetSize(layBanner(frame, biomes), BANNER_HEIGHT)
+    local shape = Display.Shape(which)
+    local width, height, rows = layBanner(frame, biomes, shape.grow, shape.rows)
+    frame:SetSize(width, height)
+    frame.wide, frame.tall, frame.rows = width, height, rows
     if not frame.dragging then -- (a banner in the hand is left where the mouse has it)
+        -- anchored by the point that stays put: its middle or the edge it grows away from, and its top
+        -- row (a banner of several rows reaches further down, not further up)
+        local side = sideOf(shape.grow)
         frame:ClearAllPoints()
         if place.moved then
-            frame:SetPoint("BOTTOM", UIParent, "BOTTOM", place.x, place.y)
+            place = settle(spec, place, shape.grow, width)
+            frame:SetPoint("BOTTOM" .. side, UIParent, "BOTTOM", place.x, place.y - (height - BANNER_HEIGHT))
+        elseif home then
+            frame:SetPoint("TOP" .. side, home, "BOTTOM" .. side, 0, -place.under)
         else
-            frame:SetPoint("TOP", minimap, "BOTTOM", 0, -place.under)
+            frame:SetPoint("TOP" .. side, UIParent, "TOP", 0, -place.drop)
         end
     end
     frame:Show()
     local words = #biomes > 0 and ns.Where.Text(here.biomes, true, true) or "No biome"
-    if moving() and frame.fadeIn and self.bannerText and self.bannerText ~= words then
+    if moving() and frame.fadeIn and frame.words and frame.words ~= words then
         frame.fadeIn:Stop()
         frame.fadeIn:Play()
     end
-    self.bannerText = words
-    self.stats.banner = self.stats.banner + 1
+    frame.words = words
+    if which == "main" then
+        self.bannerText = words
+    else
+        self.secondText = words
+    end
+    self.stats[spec.stat] = self.stats[spec.stat] + 1
 end
 
 ------------------------------------------------------------------------
@@ -472,7 +604,16 @@ end
 -- Wiring
 ------------------------------------------------------------------------
 local function applyBanner()
-    Display:ApplyBanner()
+    Display:ApplyBanner("main")
+end
+
+local function applySecond()
+    ns.SafeCall(Display.ApplyBanner, Display, "second")
+end
+
+local function applyBanners()
+    applySecond()
+    applyBanner()
 end
 
 local function applyMap()
@@ -495,13 +636,17 @@ Display.listening = function()
 end
 
 ns:Listen("LOGIN", function()
-    applyBanner()
+    applyBanners()
     listenToMap()
     applyMap()
 end)
-ns:Listen("BIOME_CHANGED", applyBanner)
+ns:Listen("BIOME_CHANGED", applyBanners)
 ns:Listen("OPTION_CHANGED", function(key)
     if key == "minimap" then
+        applyBanner()
+    elseif key == "second" or key == "grow2" or key == "rows2" then
+        applySecond()
+    elseif key == "grow" or key == "rows" then
         applyBanner()
     elseif key == "map" then
         applyMap()
@@ -514,13 +659,87 @@ ns:On("CVAR_UPDATE", function(_, name)
     end
 end)
 
--- '/biome place reset' puts a moved banner back under the minimap
-ns:RegisterCommand("place", "reset: the banner back under the minimap (Shift-drag moves it)", function(rest)
-    if string.lower(rest or "") == "reset" then
+-- '/biome place reset' puts a moved banner back under the minimap; '/biome place reset second' puts the
+-- second banner back where it starts. Neither touches the other's place.
+ns:RegisterCommand("place", "reset: the banner back under the minimap | reset second: the second banner back where it starts (Shift-drag moves either)", function(rest)
+    local word = string.lower(rest or "")
+    if word == "reset" then
         ns.db.place = nil
         applyBanner()
         ns:Print("The banner is back under the minimap.")
         return
     end
-    ns:Print("Hold Shift and drag the banner to move it. '/biome place reset' puts it back under the minimap.")
+    if word == "reset second" then
+        ns.db.place2 = nil
+        applySecond()
+        local home = Display.Place("second").home == "target" and "under the target frame" or "at the top of the screen"
+        ns:Print("The second banner is back " .. home .. "."
+            .. (ns:GetOption("second") and "" or " '/biome second on' shows it."))
+        return
+    end
+    ns:Print("Hold Shift and drag a banner to move it. '/biome place reset' puts the first back under the minimap, '/biome place reset second' the second back where it starts.")
+end)
+
+------------------------------------------------------------------------
+-- The shape of a banner: '/biome grow ...' and '/biome rows ...'. Each banner has its own; the word
+-- 'second' anywhere in the command means the second banner.
+------------------------------------------------------------------------
+local GROW_SAYS = {
+    middle = "from its middle out to both sides",
+    right = "to the right: its left edge stays put",
+    left = "to the left: its right edge stays put",
+}
+local GROW_WORDS = { middle = "middle", center = "middle", centre = "middle", right = "right", left = "left" }
+
+local function rowsSay(rows)
+    if rows == 0 then
+        return "all its biomes in one row"
+    elseif rows == 1 then
+        return "one biome to a row, as a list"
+    end
+    return "at most " .. rows .. " biomes to a row"
+end
+
+-- "right second" -> "second", "right"; "2" -> "main", "2"; the word is nil when there is none and false
+-- when there are too many
+local function bannerAnd(rest)
+    local which, word = "main", nil
+    for token in string.gmatch(string.lower(rest or ""), "%S+") do
+        if token == "second" then
+            which = "second"
+        elseif word == nil then
+            word = token
+        else
+            word = false
+        end
+    end
+    return which, word
+end
+
+ns:RegisterCommand("grow", "middle | right | left: which way a banner grows when its words get longer (add 'second' for the second banner)", function(rest)
+    local which, word = bannerAnd(rest)
+    local grow = word and GROW_WORDS[word]
+    if grow then
+        ns:SetOption(BANNERS[which].growKey, grow)
+        ns:Print(BANNERS[which].says .. " now grows " .. GROW_SAYS[grow] .. ".")
+        return
+    end
+    for _, each in ipairs({ "main", "second" }) do
+        ns:Print(BANNERS[each].says .. " grows " .. GROW_SAYS[Display.Shape(each).grow] .. ".")
+    end
+    ns:Print("'/biome grow middle', '/biome grow right' or '/biome grow left'; add 'second' for the second banner.")
+end)
+
+ns:RegisterCommand("rows", "1 to 9 | off: the most biomes a banner puts in one row - 1 is a list, off is one row (add 'second' for the second banner)", function(rest)
+    local which, word = bannerAnd(rest)
+    local rows = word and (word == "off" and 0 or tonumber(word))
+    if rows and rows % 1 == 0 and rows >= 0 and rows <= MOST_IN_ROW then
+        ns:SetOption(BANNERS[which].rowsKey, rows)
+        ns:Print(BANNERS[which].says .. " now shows " .. rowsSay(rows) .. ".")
+        return
+    end
+    for _, each in ipairs({ "main", "second" }) do
+        ns:Print(BANNERS[each].says .. " shows " .. rowsSay(Display.Shape(each).rows) .. ".")
+    end
+    ns:Print("'/biome rows 1' to '/biome rows " .. MOST_IN_ROW .. "', or '/biome rows off' for one row; add 'second' for the second banner.")
 end)

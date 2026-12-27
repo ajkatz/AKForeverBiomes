@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.2
+
+*The second banner and the banner shapes are new in this release and not yet checked in the game.*
+
+- A second banner: `/biome second on` shows a second copy of the banner that you Shift-drag wherever you
+  like - by the target frame, by your own frame, over the bars - while the first one stays under the
+  minimap. It starts just under the target frame, keeps its own place, and has its own switch
+  (`/biome second off`); `/biome place reset second` puts it back where it started.
+- Which way a banner grows: `/biome grow right` keeps its left edge where it is and lets longer words
+  reach to the right, `/biome grow left` keeps its right edge, `/biome grow middle` is the banner as it
+  was (from its middle out to both sides). Switching does not move the banner.
+- Rows: `/biome rows 2` puts at most two biomes in a row and the rest on new rows underneath;
+  `/biome rows 1` makes the banner a list; `/biome rows off` is one row, as before. The top row stays
+  where it is - more rows reach down.
+- Each banner has its own shape: add `second` for the second banner (`/biome grow right second`,
+  `/biome rows 1 second`).
+- For other addons: `AKForeverBiomesAPI.Area(area)` answers which biomes a raid, dungeon or zone is, by
+  its id - so a gear set made for a raid can count the raid's place and not the one you stand in.
+
 ## 0.1.1
 
 - The dark plate behind the banner's words is now a faint tint, and its gold lines are softer.

@@ -13,6 +13,10 @@
 --                         do not know is read from its words).
 --   .Counts(where, place) -> does a part's `where` count in `place` ({ biomes = {...}, zones = {...} })?
 --   .OnChange(fn)      -> fn() after the place you stand in changed
+--   .Area(area)        -> the place an area is, by its id in the game's tables (a raid, a dungeon, a
+--                         zone): { biomes = {...}, zones = {...} } like Here(); nil for an area no list
+--                         names. (Loadout Lab Forever: a set for a raid counts the raid's place, not the
+--                         one you stand in.)
 local _, ns = ...
 
 local Data = ns.Data
@@ -30,6 +34,24 @@ local api = { version = 1 }
 function api.Here()
     local here = ns.Where.here
     return { biomes = copy(here.biomes), zones = copy(here.zones) }
+end
+
+function api.Area(area)
+    if ns.IsSecret(area) or type(area) ~= "number" then
+        return nil
+    end
+    local keys, groups = ns.Where.areaBiomes[area], ns.Where.areaZones[area]
+    if not keys and not groups then
+        return nil
+    end
+    local place = { biomes = {}, zones = {} }
+    for _, key in ipairs(keys or {}) do
+        place.biomes[key] = true
+    end
+    for _, group in ipairs(groups or {}) do
+        place.zones[group] = true
+    end
+    return place
 end
 
 function api.Biomes()

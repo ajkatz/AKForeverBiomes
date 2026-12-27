@@ -210,6 +210,11 @@ end
 ------------------------------------------------------------------------
 local OPTION_DEFAULTS = {
     minimap = true,   -- the line under the minimap
+    second = false,   -- a second copy of that line, to put anywhere else on the screen
+    grow = "middle",  -- which way the line grows when its words get longer: middle | right | left
+    rows = 0,         -- the most biomes it puts in one row (0: no limit, one row)
+    grow2 = "middle", -- the same two, for the second line
+    rows2 = 0,
     map = true,       -- the label on the world map
     bags = true,      -- borders in the bag windows
     bank = true,      -- borders in the bank window
@@ -287,6 +292,7 @@ end
 -- the switches: '/biome minimap off', '/biome bags on' ...
 local SWITCHES = {
     { "minimap", "the line under the minimap" },
+    { "second", "a second banner to Shift-drag anywhere (it starts under the target frame)" },
     { "map", "the label on the world map" },
     { "bags", "the borders in the bags" },
     { "bank", "the borders in the bank" },

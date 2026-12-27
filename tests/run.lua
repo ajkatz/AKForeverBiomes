@@ -321,6 +321,449 @@ scenario("a moved banner needs no minimap; one that was never moved has nothing 
     equal(#Mock.errors, 0)
 end)
 
+------------------------------------------------------------------------
+-- The second banner
+------------------------------------------------------------------------
+scenario("there is no second banner until it is asked for", function()
+    start()
+    equal(_G.AKForeverBiomesSecondBanner, nil, "not even made")
+    equal(Mock.bannerLine(true), nil)
+    Mock.travel("Winterspring")
+    equal(_G.AKForeverBiomesSecondBanner, nil)
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
+end)
+
+scenario("'/biome second on' adds a second banner under the target frame; the one under the minimap stays as it is", function()
+    start(nil, function(state) state.zone = "Winterspring" end)
+    Mock.slash("second on")
+    check(printed("a second banner to Shift-drag anywhere (it starts under the target frame): on."), table.concat(Mock.printed, " / "))
+    equal(Mock.bannerLine(true), "Forest, Snowy, Mountain", "the same words")
+    local second, first = _G.AKForeverBiomesSecondBanner, _G.AKForeverBiomesBanner
+    check(second ~= first, "a frame of its own")
+    equal(second.__parent, _G.UIParent, "a frame of the screen: shown with or without a target")
+    local point, relative, relativePoint, x, y = second:GetPoint(1)
+    equal(point, "TOP"); equal(relative, _G.TargetFrame); equal(relativePoint, "BOTTOM")
+    equal(x, 0); equal(y, -4, "just under the target frame")
+    equal(#second.__points, 1)
+    equal(second.__strata, first.__strata); equal(second.__level, first.__level)
+    -- the same look: the plate, the hairlines, a diamond between two names
+    local art, firstArt = Mock.bannerArt(true), Mock.bannerArt()
+    equal(art.diamonds, 2); equal(art.pieces, firstArt.pieces); equal(art.fading, firstArt.fading)
+    -- the first banner is where it was
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
+    equal(select(2, first:GetPoint(1)), _G.Minimap); equal(select(5, first:GetPoint(1)), -6)
+    -- both follow you from zone to zone
+    Mock.travel("Tanaris")
+    equal(Mock.bannerLine(true), "Wasteland, Desert"); equal(Mock.bannerLine(), "Wasteland, Desert")
+    Mock.travel("Stormwind City")
+    equal(Mock.bannerLine(true), Mock.bannerLine())
+    equal(#Mock.violations, 0, "the target frame is only read: " .. tostring(Mock.violations[1]))
+end)
+
+scenario("the second banner is Shift-dragged on its own: each banner's place is saved apart, for the next session", function()
+    start()
+    Mock.slash("second on")
+    local second, first = _G.AKForeverBiomesSecondBanner, _G.AKForeverBiomesBanner
+    check(not Mock.drag(second, 300, 409, false), "without Shift it stays put")
+    equal(select(2, second:GetPoint(1)), _G.TargetFrame)
+    check(Mock.drag(second, 300, 409, true), "Shift held: it moves")
+    local point, relative, relativePoint, x, y = second:GetPoint(1)
+    equal(point, "BOTTOM"); equal(relative, _G.UIParent); equal(relativePoint, "BOTTOM")
+    equal(x, 300 - 512); equal(y, 400)
+    local saved = _G.AKForeverBiomesDB
+    equal(saved.place2.x, -212); equal(saved.place2.y, 400)
+    equal(saved.place, nil, "the first banner's place is not touched")
+    equal(select(2, first:GetPoint(1)), _G.Minimap)
+    -- the first one is moved too: two places, side by side
+    Mock.drag(first, 700, 209, true)
+    equal(saved.place.x, 188); equal(saved.place.y, 200)
+    equal(saved.place2.x, -212); equal(saved.place2.y, 400)
+    -- the words change: each grows round its own spot
+    Mock.travel("Winterspring")
+    equal(select(4, second:GetPoint(1)), -212); equal(select(5, second:GetPoint(1)), 400)
+    equal(select(4, first:GetPoint(1)), 188); equal(select(5, first:GetPoint(1)), 200)
+    -- the next session: the switch and both places are kept
+    equal(saved.options.second, true)
+    start({ db = saved })
+    equal(Mock.bannerLine(true), "Forest")
+    equal(select(4, _G.AKForeverBiomesSecondBanner:GetPoint(1)), -212); equal(select(5, _G.AKForeverBiomesSecondBanner:GetPoint(1)), 400)
+    equal(select(4, _G.AKForeverBiomesBanner:GetPoint(1)), 188)
+    equal(#Mock.errors, 0)
+end)
+
+scenario("'/biome place reset second' puts the second banner back under the target frame and leaves the first one's place alone", function()
+    start()
+    Mock.slash("second on")
+    local second, first = _G.AKForeverBiomesSecondBanner, _G.AKForeverBiomesBanner
+    Mock.drag(second, 300, 409, true)
+    Mock.drag(first, 700, 209, true)
+    Mock.slash("place reset second")
+    check(printed("The second banner is back under the target frame."), table.concat(Mock.printed, " / "))
+    equal(select(2, second:GetPoint(1)), _G.TargetFrame); equal(select(5, second:GetPoint(1)), -4); equal(#second.__points, 1)
+    local saved = _G.AKForeverBiomesDB
+    equal(saved.place2, nil)
+    equal(saved.place.x, 188, "the first banner stays where it was dropped")
+    equal(select(2, first:GetPoint(1)), _G.UIParent)
+    -- and the other way round: the plain reset is the first banner's alone
+    Mock.drag(second, 300, 409, true)
+    Mock.slash("place reset")
+    equal(select(2, first:GetPoint(1)), _G.Minimap)
+    equal(saved.place2.y, 400); equal(select(2, second:GetPoint(1)), _G.UIParent)
+    -- asked while the second banner is off: the place is forgotten, and the answer says how to show it
+    Mock.slash("second off")
+    Mock.slash("place reset second")
+    check(printed("'/biome second on' shows it."))
+    equal(saved.place2, nil); equal(Mock.bannerLine(true), nil)
+    -- a saved place that is no place (a file edited by hand) is not followed
+    saved.place2 = { x = 10 }
+    saved.options.second = true
+    start({ db = saved })
+    equal(select(2, _G.AKForeverBiomesSecondBanner:GetPoint(1)), _G.TargetFrame)
+    equal(#Mock.errors, 0)
+end)
+
+scenario("each banner has its own switch: either one can be shown without the other", function()
+    start()
+    Mock.slash("second on")
+    Mock.slash("minimap off")
+    equal(Mock.bannerLine(), nil); equal(Mock.bannerLine(true), "Forest", "the second one alone")
+    Mock.travel("Winterspring")
+    equal(Mock.bannerLine(), nil); equal(Mock.bannerLine(true), "Forest, Snowy, Mountain")
+    Mock.slash("second off")
+    equal(Mock.bannerLine(true), nil)
+    Mock.travel("Tanaris")
+    equal(Mock.bannerLine(true), nil, "stays away across zones")
+    Mock.slash("minimap on")
+    equal(Mock.bannerLine(), "Wasteland, Desert"); equal(Mock.bannerLine(true), nil)
+    Mock.slash("second on")
+    equal(Mock.bannerLine(true), "Wasteland, Desert")
+    Mock.slash("second")
+    check(printed("a second banner to Shift-drag anywhere (it starts under the target frame): on."))
+end)
+
+scenario("a screen without the game's target frame: the second banner starts under the top of the screen, and can be dragged from there", function()
+    start({ noTargetFrame = true })
+    Mock.slash("second on")
+    equal(Mock.bannerLine(true), "Forest")
+    local second = _G.AKForeverBiomesSecondBanner
+    local point, relative, relativePoint, x, y = second:GetPoint(1)
+    equal(point, "TOP"); equal(relative, _G.UIParent); equal(relativePoint, "TOP"); equal(x, 0); equal(y, -140)
+    Mock.slash("place reset second")
+    check(printed("The second banner is back at the top of the screen."))
+    check(Mock.drag(second, 300, 409, true))
+    equal(_G.AKForeverBiomesDB.place2.y, 400)
+    -- a target frame that has no place on the screen (another addon took it off) is not hung under either
+    local _, state = start()
+    _G.TargetFrame.__center = nil
+    Mock.slash("second on")
+    equal(select(2, _G.AKForeverBiomesSecondBanner:GetPoint(1)), _G.UIParent)
+    equal(#Mock.errors, 0)
+    local _ = state
+end)
+
+scenario("the mouse over the second banner says what the first one says; the fade is its own", function()
+    start(nil, function(state)
+        state.zone = "Winterspring"
+        state.worn[TRINKET0] = FROZEN_HEART
+        state.items[FROZEN_HEART] = { name = "Frozen Heart of the Mountain", equip = "INVTYPE_TRINKET" }
+    end)
+    Mock.slash("second on")
+    local second = _G.AKForeverBiomesSecondBanner
+    second:Enter()
+    local tip = Mock.tip()
+    equal(tip[1], "Winterspring")
+    check(has(tip, "Snowy") and has(tip, "Boosted here") and has(tip, "Frozen Heart of the Mountain  worn"), table.concat(tip, " / "))
+    check(has(tip, "Shift-drag to move"))
+    equal(_G.AKForeverBiomesTip.__owner, second, "the tooltip stands by the banner the mouse is on")
+    second:Leave()
+    -- the words change: both banners fade in, each with an animation of its own
+    local fade, firstFade = second.fadeIn, _G.AKForeverBiomesBanner.fadeIn
+    check(fade and fade ~= firstFade)
+    check(not fade.__playing, "shown for the first time: no fade")
+    Mock.travel("Tanaris")
+    check(fade.__playing and firstFade.__playing)
+    -- the second banner alone (the first one switched off in an earlier session) fades just the same
+    start({ db = { options = { minimap = false, second = true } } })
+    equal(_G.AKForeverBiomesBanner, nil)
+    check(not _G.AKForeverBiomesSecondBanner.fadeIn.__playing)
+    Mock.travel("Tanaris")
+    check(_G.AKForeverBiomesSecondBanner.fadeIn.__playing, "its own words are what it compares")
+end)
+
+scenario("the report says whether the second banner is on, its words and where it sits", function()
+    start(nil, function(state) state.zone = "Winterspring" end)
+    Mock.slash("diag")
+    local report = _G.AKForeverBiomesDB.report
+    equal(report.display.second.on, false); equal(report.display.second.text, false)
+    equal(report.display.second.place.home, "target")
+    equal(report.display.place.home, "minimap")
+    Mock.slash("second on")
+    Mock.drag(_G.AKForeverBiomesSecondBanner, 300, 409, true)
+    Mock.slash("diag")
+    report = _G.AKForeverBiomesDB.report
+    equal(report.display.second.on, true); equal(report.display.second.text, "Forest, Snowy, Mountain")
+    equal(report.display.second.place.moved, true); equal(report.display.second.place.y, 400)
+    equal(report.display.place.moved, false, "the first banner's place is its own")
+    check(report.display.stats.second >= 1)
+end)
+
+------------------------------------------------------------------------
+-- Which way a banner grows, and how many biomes it puts in a row
+-- (the mock's letters are 6 wide: Forest 36, Snowy 30, Mountain 48, City 24; a diamond and its gaps 15;
+-- the plate reaches 28 past the words on each side)
+------------------------------------------------------------------------
+-- where a name or a diamond of a banner is: the side of the banner it is counted from, x, y
+local function at(piece)
+    local _, _, from, x, y = piece:GetPoint(1)
+    return from, x, y
+end
+
+scenario("'/biome grow right': the banner hangs by its left corner and its words start at its left edge, however long they get", function()
+    start()
+    local label = _G.AKForeverBiomesBanner
+    equal((at(label.names[1])), "CENTER", "until asked otherwise: from the middle out")
+    Mock.slash("grow right")
+    check(printed("The banner now grows to the right: its left edge stays put."), table.concat(Mock.printed, " / "))
+    local point, relative, relativePoint, x, y = label:GetPoint(1)
+    equal(point, "TOPLEFT"); equal(relative, _G.Minimap); equal(relativePoint, "BOTTOMLEFT"); equal(x, 0); equal(y, -6)
+    equal(#label.__points, 1)
+    local from, left = at(label.names[1])
+    equal(from, "LEFT"); equal(left, 28)
+    equal(label:GetWidth(), 36 + 56)
+    Mock.travel("Winterspring")
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
+    equal(select(1, label:GetPoint(1)), "TOPLEFT", "the same corner")
+    from, left = at(label.names[1])
+    equal(from, "LEFT"); equal(left, 28, "the first name has not moved")
+    equal(select(2, at(label.names[2])), 28 + 36 + 15); equal(select(2, at(label.names[3])), 28 + 36 + 15 + 30 + 15)
+    equal(select(2, at(label.diamonds[1])), 28 + 36 + 5 + 2.5 + 0.5, "the diamond between the first two")
+    equal((at(label.diamonds[1])), "LEFT")
+    equal(label:GetWidth(), 144 + 56)
+    equal(_G.AKForeverBiomesDB.options.grow, "right")
+end)
+
+scenario("'/biome grow left': the banner hangs by its right corner and its words end at its right edge", function()
+    start(nil, function(state) state.zone = "Winterspring" end)
+    Mock.slash("grow left")
+    check(printed("The banner now grows to the left: its right edge stays put."))
+    local label = _G.AKForeverBiomesBanner
+    local point, relative, relativePoint, x, y = label:GetPoint(1)
+    equal(point, "TOPRIGHT"); equal(relative, _G.Minimap); equal(relativePoint, "BOTTOMRIGHT"); equal(x, 0); equal(y, -6)
+    local from, left = at(label.names[3])
+    equal(from, "RIGHT"); equal(left + 48, -28, "the last name ends where the plate starts to fade")
+    equal(select(2, at(label.names[1])), -28 - 144)
+    Mock.travel("Elwynn Forest")
+    equal(select(2, at(label.names[1])) + 36, -28, "one name: it ends at the same spot")
+    -- and back to the middle: as it was before
+    Mock.slash("grow centre")
+    check(printed("The banner now grows from its middle out to both sides."))
+    equal(select(1, label:GetPoint(1)), "TOP"); equal(select(3, label:GetPoint(1)), "BOTTOM")
+    from, left = at(label.names[1])
+    equal(from, "CENTER"); equal(left, -18)
+    equal(_G.AKForeverBiomesDB.options.grow, "middle")
+end)
+
+scenario("a banner that was dragged keeps the edge it grows away from: switching the way it grows does not make it jump", function()
+    start()
+    local label = _G.AKForeverBiomesBanner
+    Mock.drag(label, 212, 309, true) -- 92 wide: its middle 300 left of the screen's, its left edge 346 left
+    local saved = _G.AKForeverBiomesDB
+    equal(saved.place.x, -300); equal(saved.place.grow, nil)
+    Mock.slash("grow right")
+    local point, relative, relativePoint, x, y = label:GetPoint(1)
+    equal(point, "BOTTOMLEFT"); equal(relative, _G.UIParent); equal(relativePoint, "BOTTOM")
+    equal(x, -346, "the left edge is where it was"); equal(y, 300)
+    equal(saved.place.x, -346); equal(saved.place.grow, "right"); equal(saved.place.y, 300)
+    Mock.travel("Winterspring") -- 200 wide now
+    equal(select(1, label:GetPoint(1)), "BOTTOMLEFT"); equal(select(4, label:GetPoint(1)), -346, "longer words: the left edge stays")
+    -- the other way: the right edge (346 left, 200 wide: 146 left of the middle) is what stays now
+    Mock.slash("grow left")
+    equal(select(1, label:GetPoint(1)), "BOTTOMRIGHT"); equal(select(4, label:GetPoint(1)), -146)
+    equal(saved.place.x, -146); equal(saved.place.grow, "left")
+    Mock.travel("Elwynn Forest")
+    equal(select(4, label:GetPoint(1)), -146, "shorter words: the right edge stays")
+    Mock.slash("grow middle")
+    equal(select(1, label:GetPoint(1)), "BOTTOM"); equal(select(4, label:GetPoint(1)), -146 - 46)
+    equal(saved.place.grow, nil)
+    -- dropped while it grows to the right: the left edge is what is kept
+    Mock.slash("grow right")
+    Mock.travel("Winterspring")
+    Mock.drag(label, 500, 409, true) -- 200 wide: its left edge at 400, 112 left of the screen's middle
+    equal(saved.place.x, -112); equal(saved.place.y, 400); equal(saved.place.grow, "right")
+    equal(select(1, label:GetPoint(1)), "BOTTOMLEFT"); equal(select(4, label:GetPoint(1)), -112)
+    -- the next session
+    start({ db = saved })
+    label = _G.AKForeverBiomesBanner
+    equal(select(1, label:GetPoint(1)), "BOTTOMLEFT"); equal(select(4, label:GetPoint(1)), -112); equal(select(5, label:GetPoint(1)), 400)
+    equal((at(label.names[1])), "LEFT")
+    equal(#Mock.errors, 0)
+end)
+
+scenario("'/biome rows 2': at most two biomes to a row, the rest on new rows underneath", function()
+    start(nil, function(state) state.zone = "Winterspring"; state.sub = "Everlook" end)
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain, City")
+    local label = _G.AKForeverBiomesBanner
+    equal(label:GetHeight(), 18); equal(Mock.bannerArt().diamonds, 3)
+    Mock.slash("rows 2")
+    check(printed("The banner now shows at most 2 biomes to a row."), table.concat(Mock.printed, " / "))
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain, City", "the same names, in the same order")
+    equal(label:GetHeight(), 18 + 14, "two rows")
+    equal(label:GetWidth(), 87 + 56, "as wide as its widest row")
+    equal(Mock.bannerArt().diamonds, 2, "a diamond between the two names of a row, none at a row's end")
+    -- each row centred, the first one above the second
+    local from, x, y = at(label.names[1])
+    equal(from, "CENTER"); equal(x, -40); equal(y, 7)
+    equal(select(3, at(label.names[2])), 7); equal(select(2, at(label.names[2])), -40 + 36 + 15)
+    equal(select(2, at(label.names[3])), -43); equal(select(3, at(label.names[3])), -7)
+    equal(select(3, at(label.names[4])), -7)
+    equal(select(3, at(label.diamonds[1])), 7); equal(select(3, at(label.diamonds[2])), -7)
+    -- hung under the minimap by its top: the new row reaches down, the first row stays
+    equal(select(1, label:GetPoint(1)), "TOP"); equal(select(5, label:GetPoint(1)), -6)
+    -- three biomes: two and one; one biome: one row again
+    Mock.travel("Winterspring")
+    equal(label:GetHeight(), 32); equal(Mock.bannerArt().diamonds, 1)
+    equal(select(2, at(label.names[3])), -24); equal(select(3, at(label.names[3])), -7)
+    equal(label:GetWidth(), 81 + 56, "the first row is the widest one here")
+    Mock.travel("Elwynn Forest")
+    equal(label:GetHeight(), 18); equal(Mock.bannerArt().diamonds, 0); equal(select(3, at(label.names[1])), 0)
+    -- with a side that stays put, every row starts at that side
+    Mock.slash("grow right")
+    Mock.travel("Winterspring", "Everlook")
+    equal(select(2, at(label.names[1])), 28); equal(select(2, at(label.names[3])), 28)
+    Mock.slash("grow left")
+    equal(select(2, at(label.names[2])) + 30, -28); equal(select(2, at(label.names[4])) + 24, -28)
+    equal(_G.AKForeverBiomesDB.options.rows, 2)
+end)
+
+scenario("'/biome rows 1' makes the banner a list, one biome under the other; '/biome rows off' is one row again", function()
+    start(nil, function(state) state.zone = "Winterspring" end)
+    local label = _G.AKForeverBiomesBanner
+    Mock.slash("rows 1")
+    check(printed("The banner now shows one biome to a row, as a list."))
+    equal(Mock.bannerLine(), "Forest, Snowy, Mountain")
+    equal(label:GetHeight(), 18 + 2 * 14); equal(label:GetWidth(), 48 + 56)
+    equal(Mock.bannerArt().diamonds, 0)
+    equal(select(3, at(label.names[1])), 14); equal(select(3, at(label.names[2])), 0); equal(select(3, at(label.names[3])), -14)
+    equal(select(2, at(label.names[1])), -18); equal(select(2, at(label.names[3])), -24, "each centred")
+    equal(Mock.bannerArt().pieces, 7, "one plate behind them all")
+    Mock.travel("Somewhere") -- a place of no biome
+    equal(Mock.bannerLine(), "No biome"); equal(label:GetHeight(), 18)
+    Mock.travel("Winterspring")
+    Mock.slash("rows off")
+    check(printed("The banner now shows all its biomes in one row."))
+    equal(label:GetHeight(), 18); equal(Mock.bannerArt().diamonds, 2); equal(label:GetWidth(), 144 + 56)
+    equal(_G.AKForeverBiomesDB.options.rows, 0)
+end)
+
+scenario("a dragged banner of several rows keeps its top row where it was dropped: more rows reach down", function()
+    start()
+    local label = _G.AKForeverBiomesBanner
+    Mock.drag(label, 212, 309, true)
+    equal(select(5, label:GetPoint(1)), 300)
+    Mock.slash("rows 1")
+    equal(select(5, label:GetPoint(1)), 300, "one biome: one row, nothing changed")
+    Mock.travel("Winterspring") -- three rows: 28 taller
+    equal(select(1, label:GetPoint(1)), "BOTTOM")
+    equal(select(5, label:GetPoint(1)), 300 - 28, "its bottom is lower, its top (318) is where it was")
+    equal(_G.AKForeverBiomesDB.place.y, 300, "the saved place is the top row's")
+    -- dropped while it has three rows: its middle at 409, 46 tall - the top row's bottom edge is at 414
+    Mock.drag(label, 212, 409, true)
+    equal(_G.AKForeverBiomesDB.place.y, 414)
+    equal(select(5, label:GetPoint(1)), 386)
+    Mock.slash("rows off")
+    equal(select(5, label:GetPoint(1)), 414, "one row: at the top row's place")
+    equal(#Mock.errors, 0)
+end)
+
+scenario("each banner has its own shape: 'second' in the command means the second banner", function()
+    start(nil, function(state) state.zone = "Winterspring" end)
+    Mock.slash("second on")
+    local first, second = _G.AKForeverBiomesBanner, _G.AKForeverBiomesSecondBanner
+    Mock.slash("grow right second")
+    check(printed("The second banner now grows to the right: its left edge stays put."), table.concat(Mock.printed, " / "))
+    local point, relative, relativePoint, x, y = second:GetPoint(1)
+    equal(point, "TOPLEFT"); equal(relative, _G.TargetFrame); equal(relativePoint, "BOTTOMLEFT"); equal(x, 0); equal(y, -4)
+    equal((at(second.names[1])), "LEFT")
+    equal(select(1, first:GetPoint(1)), "TOP", "the first banner is as it was"); equal((at(first.names[1])), "CENTER")
+    Mock.slash("rows second 1") -- (the words in either order)
+    check(printed("The second banner now shows one biome to a row, as a list."))
+    equal(second:GetHeight(), 46); equal(first:GetHeight(), 18)
+    Mock.slash("rows 2")
+    equal(first:GetHeight(), 32); equal(second:GetHeight(), 46)
+    local saved = _G.AKForeverBiomesDB
+    equal(saved.options.grow2, "right"); equal(saved.options.rows2, 1); equal(saved.options.rows, 2); equal(saved.options.grow, nil)
+    -- a dragged second banner keeps its own edge
+    Mock.drag(second, 300, 409, true) -- 104 wide, 46 tall
+    equal(saved.place2.x, 300 - 512 - 52); equal(saved.place2.grow, "right"); equal(saved.place2.y, 386 + 28)
+    equal(saved.place, nil)
+    -- a screen without the target frame: hung under the top of the screen by the same corner
+    start({ noTargetFrame = true, db = { options = { second = true, grow2 = "left" } } })
+    point, relative, relativePoint = _G.AKForeverBiomesSecondBanner:GetPoint(1)
+    equal(point, "TOPRIGHT"); equal(relative, _G.UIParent); equal(relativePoint, "TOP")
+    -- the next session keeps both shapes
+    start({ db = saved })
+    equal(_G.AKForeverBiomesSecondBanner:GetHeight(), 18, "Elwynn Forest: one biome")
+    Mock.travel("Winterspring")
+    equal(_G.AKForeverBiomesSecondBanner:GetHeight(), 46); equal(_G.AKForeverBiomesBanner:GetHeight(), 32)
+    equal(select(1, _G.AKForeverBiomesSecondBanner:GetPoint(1)), "BOTTOMLEFT")
+    equal(#Mock.errors, 0)
+end)
+
+scenario("the bare commands say how each banner is shaped and what can be asked; a word that is no choice changes nothing", function()
+    start(nil, function(state) state.zone = "Winterspring" end)
+    Mock.slash("grow right second"); Mock.slash("rows 3")
+    Mock.printed = {}
+    Mock.slash("grow")
+    check(printed("The banner grows from its middle out to both sides."), table.concat(Mock.printed, " / "))
+    check(printed("The second banner grows to the right: its left edge stays put."))
+    check(printed("'/biome grow middle', '/biome grow right' or '/biome grow left'; add 'second' for the second banner."))
+    Mock.printed = {}
+    Mock.slash("rows")
+    check(printed("The banner shows at most 3 biomes to a row."), table.concat(Mock.printed, " / "))
+    check(printed("The second banner shows all its biomes in one row."))
+    check(printed("'/biome rows 1' to '/biome rows 9', or '/biome rows off' for one row"))
+    local options = _G.AKForeverBiomesDB.options
+    for _, text in ipairs({ "grow up", "grow right left", "grow second", "rows 12", "rows -1", "rows 1.5", "rows two", "rows 2 3", "rows second" }) do
+        Mock.printed = {}
+        Mock.slash(text)
+        check(not printed(" now "), "'" .. text .. "' is no choice: " .. table.concat(Mock.printed, " / "))
+        equal(options.grow, nil); equal(options.grow2, "right"); equal(options.rows, 3); equal(options.rows2, nil)
+    end
+    Mock.slash("help")
+    check(printed("/biome grow") and printed("/biome rows"), "both are in the list of commands")
+    -- a shape that is no shape (a file edited by hand) is the default one
+    local saved = _G.AKForeverBiomesDB
+    saved.options.grow, saved.options.rows, saved.options.grow2, saved.options.rows2 = "up", 2.5, true, "many"
+    saved.options.second = true
+    start({ db = saved }, function(state) state.zone = "Winterspring" end)
+    equal(_G.AKForeverBiomesBanner:GetHeight(), 18); equal((at(_G.AKForeverBiomesBanner.names[1])), "CENTER")
+    equal(select(1, _G.AKForeverBiomesSecondBanner:GetPoint(1)), "TOP")
+    Mock.printed = {}
+    Mock.slash("grow"); Mock.slash("rows")
+    check(printed("The banner grows from its middle out to both sides.") and printed("The second banner grows from its middle out to both sides."),
+        table.concat(Mock.printed, " / "))
+    check(printed("The banner shows all its biomes in one row.") and printed("The second banner shows all its biomes in one row."))
+    Mock.slash("diag")
+    equal(_G.AKForeverBiomesDB.report.display.shape.grow, "middle"); equal(_G.AKForeverBiomesDB.report.display.second.shape.rows, 0)
+    equal(#Mock.errors, 0)
+end)
+
+scenario("the report says how each banner is shaped and how many rows it drew", function()
+    start(nil, function(state) state.zone = "Winterspring" end)
+    Mock.slash("diag")
+    local report = _G.AKForeverBiomesDB.report
+    equal(report.display.shape.grow, "middle"); equal(report.display.shape.rows, 0); equal(report.display.shape.drawn, 1)
+    equal(report.display.second.shape.grow, "middle"); equal(report.display.second.shape.drawn, 0, "not on screen")
+    Mock.slash("second on"); Mock.slash("grow left second"); Mock.slash("rows 2")
+    Mock.drag(_G.AKForeverBiomesSecondBanner, 300, 409, true)
+    Mock.slash("diag")
+    report = _G.AKForeverBiomesDB.report
+    equal(report.display.shape.rows, 2); equal(report.display.shape.drawn, 2)
+    equal(report.display.second.shape.grow, "left"); equal(report.display.second.shape.drawn, 1)
+    equal(report.display.second.place.grow, "left", "which edge the saved place is")
+    equal(report.options.grow2, "left"); equal(report.options.rows, 2)
+end)
+
 scenario("the mouse over the line: the biomes by their full names, and what you carry that counts here", function()
     start(nil, function(state)
         state.zone = "Winterspring"
@@ -1215,6 +1658,16 @@ scenario("another addon can ask where you stand and where a piece's bonus counts
     check(here.biomes.mountain, "Redridge Mountains are Mountainous")
     here.biomes.mountain = nil
     check(api.Here().biomes.mountain, "the answer is a copy: changing it changes nothing here")
+    -- an area by its id: Barrow Deeps is Cavernous, whatever ground you stand on
+    local deeps = api.Area(16871)
+    equal(deeps.biomes.cave, true)
+    equal(deeps.biomes.mountain, nil)
+    equal(type(deeps.zones), "table")
+    deeps.biomes.cave = nil
+    equal(api.Area(16871).biomes.cave, true, "a copy")
+    equal(api.Area(999999999), nil, "an area no list names")
+    equal(api.Area("16871"), nil)
+    equal(api.Area(nil), nil)
     local biomes = api.Biomes()
     check(#biomes >= 9, "the biomes that have a place")
     for _, biome in ipairs(biomes) do
